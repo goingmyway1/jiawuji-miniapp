@@ -1,0 +1,38 @@
+import { request } from '@/utils/request'
+import { buildQuery } from './query'
+import type {
+  PurchasePayload,
+  PurchaseResult,
+  RestockCreatePayload,
+  RestockStatus,
+  RestockUpdatePayload,
+  RestockView
+} from '@/types/restock'
+
+export function listRestock(status?: RestockStatus): Promise<RestockView[]> {
+  return request<RestockView[]>(`/restock${buildQuery({ status })}`)
+}
+
+export function createRestock(payload: RestockCreatePayload): Promise<RestockView> {
+  return request<RestockView>('/restock', { method: 'POST', data: payload })
+}
+
+export function updateRestock(id: number, payload: RestockUpdatePayload): Promise<RestockView> {
+  return request<RestockView>(`/restock/${id}`, { method: 'PUT', data: payload })
+}
+
+export function cancelRestock(id: number): Promise<void> {
+  return request<void>(`/restock/${id}/cancel`, { method: 'POST' })
+}
+
+export function purchaseRestock(payload: PurchasePayload, key: string): Promise<PurchaseResult> {
+  return request<PurchaseResult>('/restock/purchase', {
+    method: 'POST',
+    data: payload,
+    idempotencyKey: key
+  })
+}
+
+export function stockRestock(id: number): Promise<RestockView> {
+  return request<RestockView>(`/restock/${id}/stock`, { method: 'POST' })
+}

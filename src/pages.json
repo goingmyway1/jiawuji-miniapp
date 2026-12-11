@@ -1,0 +1,139 @@
+{
+  "easycom": {
+    "autoscan": true,
+    "custom": {
+      "^uni-(.*)": "@dcloudio/uni-ui/lib/uni-$1/uni-$1.vue"
+    }
+  },
+  "pages": [
+    {
+      "path": "pages/home/index",
+      "style": { "navigationStyle": "custom" }
+    },
+    {
+      "path": "pages/login/index",
+      "style": { "navigationStyle": "custom" }
+    },
+    {
+      "path": "pages/family-setup/index",
+      "style": { "navigationBarTitleText": "创建或加入家庭" }
+    },
+    {
+      "path": "pages/items/index",
+      "style": { "navigationBarTitleText": "物品", "enablePullDownRefresh": true }
+    },
+    {
+      "path": "pages/restock/index",
+      "style": { "navigationBarTitleText": "补货", "enablePullDownRefresh": true }
+    },
+    {
+      "path": "pages/locations/index",
+      "style": { "navigationBarTitleText": "位置", "enablePullDownRefresh": true }
+    },
+    {
+      "path": "pages/family/index",
+      "style": { "navigationStyle": "custom", "navigationBarTextStyle": "black" }
+    }
+  ],
+  "subPackages": [
+    {
+      "root": "pkg-item",
+      "pages": [
+        { "path": "detail/index", "style": { "navigationBarTitleText": "物品详情" } },
+        { "path": "edit/index", "style": { "navigationBarTitleText": "物品信息" } },
+        { "path": "logs/index", "style": { "navigationBarTitleText": "库存流水" } }
+      ]
+    },
+    {
+      "root": "pkg-location",
+      "pages": [
+        { "path": "detail/index", "style": { "navigationBarTitleText": "位置详情" } },
+        { "path": "edit/index", "style": { "navigationBarTitleText": "位置信息" } }
+      ]
+    },
+    {
+      "root": "pkg-family",
+      "pages": [
+        { "path": "members/index", "style": { "navigationBarTitleText": "家庭成员" } },
+        { "path": "invite/index", "style": { "navigationBarTitleText": "邀请成员" } },
+        { "path": "history/index", "style": { "navigationBarTitleText": "操作历史" } },
+        { "path": "stats/index", "style": { "navigationBarTitleText": "统计分析" } },
+        { "path": "settings/index", "style": { "navigationBarTitleText": "提醒设置" } },
+        { "path": "account/index", "style": { "navigationBarTitleText": "账号与隐私" } }
+      ]
+    },
+    {
+      "root": "pkg-legal",
+      "pages": [
+        { "path": "agreement/index", "style": { "navigationBarTitleText": "用户协议" } },
+        { "path": "privacy/index", "style": { "navigationBarTitleText": "隐私政策" } }
+      ]
+    },
+    {
+      "root": "pkg-message",
+      "pages": [
+        { "path": "index/index", "style": { "navigationBarTitleText": "消息中心" } }
+      ]
+    },
+    {
+      "root": "pkg-category",
+      "pages": [
+        { "path": "manage/index", "style": { "navigationBarTitleText": "分类管理" } }
+      ]
+    }
+  ],
+  "preloadRule": {
+    "pages/home/index": {
+      "network": "all",
+      "packages": ["pkg-item"]
+    },
+    "pages/family/index": {
+      "network": "wifi",
+      "packages": ["pkg-family"]
+    }
+  },
+  "globalStyle": {
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "物有所家",
+    "navigationBarBackgroundColor": "#f1faf5",
+    "backgroundColor": "#f1faf5"
+  },
+  "tabBar": {
+    "color": "#9aa9a1",
+    "selectedColor": "#218357",
+    "backgroundColor": "#ffffff",
+    "borderStyle": "white",
+    "list": [
+      {
+        "pagePath": "pages/home/index",
+        "text": "首页",
+        "iconPath": "static/tabbar/home.png",
+        "selectedIconPath": "static/tabbar/home-active.png"
+      },
+      {
+        "pagePath": "pages/items/index",
+        "text": "物品",
+        "iconPath": "static/tabbar/items.png",
+        "selectedIconPath": "static/tabbar/items-active.png"
+      },
+      {
+        "pagePath": "pages/restock/index",
+        "text": "补货",
+        "iconPath": "static/tabbar/restock.png",
+        "selectedIconPath": "static/tabbar/restock-active.png"
+      },
+      {
+        "pagePath": "pages/locations/index",
+        "text": "位置",
+        "iconPath": "static/tabbar/locations.png",
+        "selectedIconPath": "static/tabbar/locations-active.png"
+      },
+      {
+        "pagePath": "pages/family/index",
+        "text": "家庭",
+        "iconPath": "static/tabbar/family.png",
+        "selectedIconPath": "static/tabbar/family-active.png"
+      }
+    ]
+  }
+}

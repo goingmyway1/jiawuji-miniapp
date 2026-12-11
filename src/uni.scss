@@ -1,0 +1,20 @@
+/* 设计令牌：来自 references/design-system.md，页面与组件只引用变量，不散落色值 */
+$bg: #f1faf5;
+$card: #ffffff;
+$ink: #16241c;
+$ink2: #6b7f74;
+$ink3: #9aa9a1;
+$green: #2fa36b;
+$green-d: #218357;
+$green-l: #e8f6ef;
+$amber: #f2994a;
+$amber-l: #fdf1e5;
+$red: #ef5b5b;
+$red-l: #fdeceb;
+$blue: #5b8ff9;
+$purple: #8b6cef;
+$line: #edf2ee;
+
+$radius-card: 40rpx;
+$radius-pill: 999rpx;
+$shadow-card: 0 4rpx 20rpx rgba(28, 74, 54, 0.05);
