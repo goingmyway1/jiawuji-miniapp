@@ -85,7 +85,7 @@ async function onConfirm(): Promise<void> {
           class="reason-input"
           placeholder="例如：变质、破损"
           placeholder-class="form-placeholder"
-          maxlength="100"
+          maxlength="255"
         />
       </view>
     </view>

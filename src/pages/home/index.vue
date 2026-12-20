@@ -11,7 +11,7 @@ import { loadFlatLocations } from '@/utils/locationTree'
 import { daysUntil, formatRelative, quantityText } from '@/utils/format'
 import { ACTIVITY_ACTION_TEXT, ACTIVITY_GROUP_TEXT, familyIcon } from '@/utils/constants'
 import { features } from '@/utils/features'
-import { errorMessage } from '@/utils/ui'
+import { errorMessage, getWindowMetrics } from '@/utils/ui'
 import { ensureLogin } from '@/utils/authGuard'
 import { useUndo } from '@/composables/useUndo'
 import type { CommandResult, ItemSummary } from '@/types/item'
@@ -28,8 +28,8 @@ const catalog = useCatalogStore()
 const restockStore = useRestockStore()
 const { state: undoState, show: showUndo, undo } = useUndo(refresh)
 
-const systemInfo = uni.getSystemInfoSync()
-const statusBarHeight = systemInfo.statusBarHeight || 20
+const systemInfo = getWindowMetrics()
+const statusBarHeight = systemInfo.statusBarHeight
 const loading = ref(true)
 
 interface MenuRect {

@@ -21,8 +21,8 @@ export function updateRestock(id: number, payload: RestockUpdatePayload): Promis
   return request<RestockView>(`/restock/${id}`, { method: 'PUT', data: payload })
 }
 
-export function cancelRestock(id: number): Promise<void> {
-  return request<void>(`/restock/${id}/cancel`, { method: 'POST' })
+export function cancelRestock(id: number): Promise<RestockView> {
+  return request<RestockView>(`/restock/${id}/cancel`, { method: 'POST' })
 }
 
 export function purchaseRestock(payload: PurchasePayload, key: string): Promise<PurchaseResult> {
@@ -33,6 +33,9 @@ export function purchaseRestock(payload: PurchasePayload, key: string): Promise<
   })
 }
 
-export function stockRestock(id: number): Promise<RestockView> {
-  return request<RestockView>(`/restock/${id}/stock`, { method: 'POST' })
+export function stockRestock(id: number, key: string): Promise<RestockView> {
+  return request<RestockView>(`/restock/${id}/stock`, {
+    method: 'POST',
+    idempotencyKey: key
+  })
 }

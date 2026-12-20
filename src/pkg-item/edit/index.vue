@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { createItem, getItem, updateItem } from '@/api/item'
+import { createItem, getItem, moveItem, updateItem } from '@/api/item'
 import type { Category, ItemDetail, ItemPayload } from '@/types/item'
 import { COMMON_UNITS, isCountUnit } from '@/utils/constants'
 import { addDays, normalizeQuantity } from '@/utils/format'
+import { idempotencyKey } from '@/utils/idempotency'
 import { ApiError } from '@/utils/request'
 import { errorMessage, toast, toastError } from '@/utils/ui'
 import { useCatalogStore } from '@/stores/catalog'
@@ -230,6 +231,9 @@ async function onSubmit(): Promise<void> {
     }
     if (isEdit.value && itemId.value) {
       await updateItem(itemId.value, payload)
+      if (detail.value && form.locationId !== detail.value.locationId) {
+        await moveItem(itemId.value, form.locationId, idempotencyKey())
+      }
       catalog.markItemsDirty()
       catalog.markLocationsDirty()
       toast('已保存', 'success')

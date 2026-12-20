@@ -25,7 +25,7 @@ export function updateLocation(id: number, payload: LocationPayload): Promise<Lo
 
 export function deleteLocation(
   id: number,
-  strategy: 'MOVE' | 'UNASSIGN',
+  strategy?: 'MOVE' | 'UNASSIGN',
   targetLocationId?: number
 ): Promise<void> {
   return request<void>(

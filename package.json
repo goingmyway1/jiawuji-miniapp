@@ -1,6 +1,6 @@
 {
   "name": "jiawuji-miniapp",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "private": true,
   "description": "物有所家 · 家庭物品管理微信小程序（UniApp + Vue3 + TS）",
   "scripts": {

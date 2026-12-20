@@ -1,8 +1,11 @@
 <script setup lang="ts">
-withDefaults(defineProps<{ visible: boolean; title?: string; closable?: boolean }>(), {
-  title: '',
-  closable: true
-})
+const props = withDefaults(
+  defineProps<{ visible: boolean; title?: string; closable?: boolean }>(),
+  {
+    title: '',
+    closable: true
+  }
+)
 
 const emit = defineEmits<{
   (e: 'update:visible', value: boolean): void
@@ -10,6 +13,9 @@ const emit = defineEmits<{
 }>()
 
 function close(): void {
+  if (!props.closable) {
+    return
+  }
   emit('update:visible', false)
   emit('close')
 }

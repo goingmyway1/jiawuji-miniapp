@@ -53,7 +53,11 @@ async function markAll(): Promise<void> {
   }
 }
 
-async function openMessage(item: NotificationItem): Promise<void> {
+async function openMessage(id: number): Promise<void> {
+  const item = pager.list.value.find((entry) => entry.id === id)
+  if (!item) {
+    return
+  }
   if (!item.isRead) {
     try {
       await markNotificationRead(item.id)
@@ -118,7 +122,7 @@ onReachBottom(() => {
         :key="item.id"
         class="message-card card"
         :class="{ unread: !item.isRead }"
-        @tap="openMessage(item)"
+        @tap="openMessage(item.id)"
       >
         <view class="msg-icon" :class="meta(item.type).tone">
           <uni-icons :type="meta(item.type).icon" size="20" color="#218357" />

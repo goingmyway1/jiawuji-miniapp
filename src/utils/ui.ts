@@ -34,3 +34,24 @@ export function errorMessage(error: unknown, fallback = '加载失败'): string 
   }
   return fallback
 }
+
+export interface WindowMetrics {
+  statusBarHeight: number
+  windowWidth: number
+}
+
+/** 优先使用新版 getWindowInfo，避免微信基础库 getSystemInfoSync 弃用警告 */
+export function getWindowMetrics(): WindowMetrics {
+  if (typeof uni.getWindowInfo === 'function') {
+    const info = uni.getWindowInfo()
+    return {
+      statusBarHeight: info.statusBarHeight || 20,
+      windowWidth: info.windowWidth || 375
+    }
+  }
+  const legacy = uni.getSystemInfoSync()
+  return {
+    statusBarHeight: legacy.statusBarHeight || 20,
+    windowWidth: legacy.windowWidth || 375
+  }
+}

@@ -14,7 +14,7 @@ const emit = defineEmits<{
 }>()
 
 // 与后端保持一致：2-12 个字符，仅中文、字母、数字、下划线
-const NICKNAME_PATTERN = /^[\u4e00-\u9fa5A-Za-z0-9_]{2,12}$/
+const NICKNAME_PATTERN = /^[\p{Script=Han}A-Za-z0-9_]{2,12}$/u
 
 const user = useUserStore()
 const value = ref('')

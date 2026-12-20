@@ -116,13 +116,15 @@ async function onDissolve(): Promise<void> {
   }
 }
 
-function openNickname(member: FamilyMember): void {
-  nicknameInitial.value = member.nickname
+function openNickname(userId: number): void {
+  const member = members.value.find((item) => item.userId === userId)
+  nicknameInitial.value = member?.nickname || ''
   nicknameVisible.value = true
 }
 
-function openActions(member: FamilyMember): void {
-  if (!canManage.value || member.self || member.role === 'OWNER') {
+function openActions(userId: number): void {
+  const member = members.value.find((item) => item.userId === userId)
+  if (!member || !canManage.value || member.self || member.role === 'OWNER') {
     return
   }
   const actions: { label: string; run: () => Promise<void> }[] = []
@@ -154,7 +156,7 @@ onShow(load)
     <template v-else>
       <view class="list">
         <view v-for="member in members" :key="member.userId" class="member-card card">
-          <image v-if="member.avatar" class="avatar" :src="member.avatar" mode="aspect-fill" />
+          <image v-if="member.avatar" class="avatar" :src="member.avatar" mode="aspectFill" />
           <view v-else class="avatar fallback">
             <uni-icons type="person-filled" size="20" color="#218357" />
           </view>
@@ -166,13 +168,13 @@ onShow(load)
             </view>
             <text class="member-sub">加入于 {{ formatDate(member.joinedAt) }}</text>
           </view>
-          <view v-if="member.self" class="more-btn" @tap.stop="openNickname(member)">
+          <view v-if="member.self" class="more-btn" @tap.stop="openNickname(member.userId)">
             <uni-icons type="compose" size="18" color="#9aa9a1" />
           </view>
           <view
             v-else-if="canManage && member.role !== 'OWNER'"
             class="more-btn"
-            @tap.stop="openActions(member)"
+            @tap.stop="openActions(member.userId)"
           >
             <uni-icons type="more-filled" size="18" color="#9aa9a1" />
           </view>

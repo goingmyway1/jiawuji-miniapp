@@ -53,7 +53,7 @@ async function onConfirm(): Promise<void> {
 
 <template>
   <bottom-sheet :visible="visible" :closable="!submitting" title="移动位置" @update:visible="emit('update:visible', $event)">
-    <view class="sheet-block">
+    <view v-if="visible" class="sheet-block">
       <text class="tip">将「{{ itemName || '物品' }}」移动到：</text>
       <view class="form-item">
         <text class="form-label">目标位置</text>

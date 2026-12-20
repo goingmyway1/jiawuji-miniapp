@@ -9,6 +9,7 @@ import { useRestockStore } from '@/stores/restock'
 import { useUserStore } from '@/stores/user'
 import { ensureLogin } from '@/utils/authGuard'
 import { loadFlatLocations, locationNameMap } from '@/utils/locationTree'
+import { idempotencyKey } from '@/utils/idempotency'
 import { confirm, errorMessage, toast, toastError } from '@/utils/ui'
 import FilterChips from '@/components/FilterChips.vue'
 import RestockCard from '@/components/RestockCard.vue'
@@ -83,12 +84,20 @@ function toggleSelect(id: number): void {
   }
 }
 
-function openEdit(record: RestockView): void {
+function openEdit(id: number): void {
+  const record = list.value.find((item) => item.id === id)
+  if (!record) {
+    return
+  }
   editingRecord.value = record
   editVisible.value = true
 }
 
-async function onCancel(record: RestockView): Promise<void> {
+async function onCancel(id: number): Promise<void> {
+  const record = list.value.find((item) => item.id === id)
+  if (!record) {
+    return
+  }
   const ok = await confirm(`确定取消「${record.name}」的补货项吗？`, '取消补货')
   if (!ok) {
     return
@@ -103,15 +112,20 @@ async function onCancel(record: RestockView): Promise<void> {
   }
 }
 
-async function onStock(record: RestockView): Promise<void> {
+async function onStock(id: number): Promise<void> {
+  const record = list.value.find((item) => item.id === id)
+  if (!record) {
+    return
+  }
   const ok = await confirm(`确认将「${record.name}」入库？`, '补入库')
   if (!ok) {
     return
   }
   try {
-    await stockRestock(record.id)
+    await stockRestock(record.id, idempotencyKey())
     toast('已入库', 'success')
     catalog.markItemsDirty()
+    catalog.markLocationsDirty()
     restockStore.refreshPendingCount()
     load()
   } catch (err) {
@@ -202,10 +216,10 @@ onPullDownRefresh(async () => {
           :selected="selectedIds.includes(record.id)"
           :pending="tab === 'PENDING'"
           :location-name="record.locationId ? names[record.locationId] || '' : ''"
-          @toggle="toggleSelect"
-          @edit="openEdit"
-          @cancel="onCancel"
-          @stock="onStock"
+          @toggle="toggleSelect(record.id)"
+          @edit="openEdit(record.id)"
+          @cancel="onCancel(record.id)"
+          @stock="onStock(record.id)"
         />
       </view>
     </template>

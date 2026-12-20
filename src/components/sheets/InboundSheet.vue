@@ -103,7 +103,7 @@ async function onConfirm(): Promise<void> {
 
 <template>
   <bottom-sheet :visible="visible" :closable="!submitting" title="入库" @update:visible="emit('update:visible', $event)">
-    <view class="sheet-block">
+    <view v-if="visible" class="sheet-block">
       <view v-if="!selected">
         <item-picker-inline @select="pickItem" />
       </view>
@@ -145,7 +145,7 @@ async function onConfirm(): Promise<void> {
         </view>
         <view class="form-item">
           <text class="form-label">备注</text>
-          <input v-model="note" class="form-input" placeholder="选填" placeholder-class="form-placeholder" maxlength="100" />
+          <input v-model="note" class="form-input" placeholder="选填" placeholder-class="form-placeholder" maxlength="255" />
         </view>
       </template>
     </view>

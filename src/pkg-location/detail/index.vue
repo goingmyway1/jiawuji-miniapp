@@ -76,7 +76,7 @@ function goEdit(): void {
   uni.navigateTo({ url: `/pkg-location/edit/index?mode=edit&id=${detail.value.id}` })
 }
 
-async function performDelete(strategy: 'MOVE' | 'UNASSIGN', target?: number): Promise<void> {
+async function performDelete(strategy?: 'MOVE' | 'UNASSIGN', target?: number): Promise<void> {
   if (!detail.value || deleting.value) {
     return
   }
@@ -84,6 +84,7 @@ async function performDelete(strategy: 'MOVE' | 'UNASSIGN', target?: number): Pr
   try {
     await deleteLocation(detail.value.id, strategy, target)
     catalog.markLocationsDirty()
+    catalog.markItemsDirty()
     toast('位置已删除', 'success')
     setTimeout(() => uni.navigateBack(), 400)
   } catch (err) {
@@ -108,7 +109,7 @@ async function onDelete(): Promise<void> {
   if (!ok) {
     return
   }
-  await performDelete('UNASSIGN')
+  await performDelete()
 }
 
 async function onMoveDelete(): Promise<void> {
@@ -209,8 +210,8 @@ onShow(reload)
       </view>
     </template>
 
-    <bottom-sheet v-model:visible="strategyVisible" title="位置内还有物品">
-      <view class="strategy-block">
+    <bottom-sheet v-if="detail" v-model:visible="strategyVisible" title="位置内还有物品">
+      <view v-if="strategyVisible" class="strategy-block">
         <text class="strategy-tip">删除前请选择这些物品的处理方式：</text>
         <view class="form-item">
           <text class="form-label">迁移到</text>

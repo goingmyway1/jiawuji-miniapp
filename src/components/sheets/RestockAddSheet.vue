@@ -164,7 +164,7 @@ async function onConfirm(): Promise<void> {
 
 <template>
   <bottom-sheet :visible="visible" :closable="!submitting" :title="title" @update:visible="emit('update:visible', $event)">
-    <view class="sheet-block">
+    <view v-if="visible" class="sheet-block">
       <template v-if="!isEdit">
         <view class="mode-row">
           <view class="mode-chip" :class="{ active: mode === 'item' }" @tap="mode = 'item'">关联已有物品</view>
@@ -216,7 +216,7 @@ async function onConfirm(): Promise<void> {
       </view>
       <view class="form-item">
         <text class="form-label">备注</text>
-        <input v-model="note" class="form-input" placeholder="选填" placeholder-class="form-placeholder" maxlength="100" />
+        <input v-model="note" class="form-input" placeholder="选填" placeholder-class="form-placeholder" maxlength="255" />
       </view>
     </view>
     <template #footer>

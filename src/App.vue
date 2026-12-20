@@ -4,6 +4,7 @@ import { useUserStore } from '@/stores/user'
 
 onLaunch(async () => {
   const user = useUserStore()
+  uni.$off('auth:expired')
   uni.$on('auth:expired', () => user.logout())
   const launch = uni.getLaunchOptionsSync()
   const inviteCode = launch.query?.inviteCode

@@ -57,6 +57,27 @@ function integerOf(unit: string): boolean {
   return isCountUnit(unit)
 }
 
+function updateRowQuantity(id: number, value: number): void {
+  const target = rows.value.find((row) => row.id === id)
+  if (target) {
+    target.quantity = value
+  }
+}
+
+function updateRowPrice(id: number, value: string): void {
+  const target = rows.value.find((row) => row.id === id)
+  if (target) {
+    target.price = value
+  }
+}
+
+function updateRowLocation(id: number, value: number | null): void {
+  const target = rows.value.find((row) => row.id === id)
+  if (target) {
+    target.locationId = value
+  }
+}
+
 async function onSubmit(mode: PurchaseMode): Promise<void> {
   if (!canSubmit.value) {
     return
@@ -101,26 +122,37 @@ async function onSubmit(mode: PurchaseMode): Promise<void> {
 
 <template>
   <bottom-sheet :visible="visible" :closable="!submitting" title="确认采购" @update:visible="emit('update:visible', $event)">
-    <view class="sheet-block">
+    <view v-if="visible" class="sheet-block">
       <view v-for="row in rows" :key="row.id" class="purchase-row">
         <text class="purchase-name">{{ row.name }}</text>
         <view class="form-item">
           <text class="form-label">数量</text>
           <quantity-stepper
-            v-model="row.quantity"
+            :model-value="row.quantity"
             :min="integerOf(row.unit) ? 1 : 0.001"
             :max="99999"
             :integer="integerOf(row.unit)"
             :unit="row.unit"
+            @update:model-value="updateRowQuantity(row.id, $event)"
           />
         </view>
         <view class="form-item">
           <text class="form-label">价格</text>
-          <input v-model="row.price" class="form-input" type="digit" placeholder="选填" placeholder-class="form-placeholder" />
+          <input
+            :value="row.price"
+            class="form-input"
+            type="digit"
+            placeholder="选填"
+            placeholder-class="form-placeholder"
+            @input="updateRowPrice(row.id, $event.detail.value)"
+          />
         </view>
         <view class="form-item">
           <text class="form-label">入库位置</text>
-          <location-picker-inline v-model="row.locationId" />
+          <location-picker-inline
+            :model-value="row.locationId"
+            @update:model-value="updateRowLocation(row.id, $event)"
+          />
         </view>
       </view>
       <view v-if="failed.length" class="failed-box">

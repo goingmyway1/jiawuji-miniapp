@@ -27,6 +27,7 @@ const preference = ref<NotificationPreference | null>(null)
 const loading = ref(true)
 const saving = ref(false)
 const error = ref('')
+let pendingSave = false
 
 const hourIndex = computed(() => {
   const hour = preference.value?.dailySummaryHour ?? 9
@@ -58,20 +59,33 @@ async function load(): Promise<void> {
 }
 
 async function save(): Promise<void> {
-  const current = preference.value
-  if (!current || saving.value) {
+  if (!preference.value) {
+    return
+  }
+  if (saving.value) {
+    pendingSave = true
     return
   }
   saving.value = true
   try {
-    preference.value = await saveNotificationPreference({
-      stockAlert: current.stockAlert,
-      expiryAlert: current.expiryAlert,
-      familyAlert: current.familyAlert,
-      expiryWindowDays: current.expiryWindowDays,
-      subscribeEnabled: current.subscribeEnabled,
-      dailySummaryHour: current.dailySummaryHour
-    })
+    do {
+      pendingSave = false
+      const current = preference.value
+      if (!current) {
+        break
+      }
+      const saved = await saveNotificationPreference({
+        stockAlert: current.stockAlert,
+        expiryAlert: current.expiryAlert,
+        familyAlert: current.familyAlert,
+        expiryWindowDays: current.expiryWindowDays,
+        subscribeEnabled: current.subscribeEnabled,
+        dailySummaryHour: current.dailySummaryHour
+      })
+      if (!pendingSave) {
+        preference.value = saved
+      }
+    } while (pendingSave)
   } catch (err) {
     toastError(err, '保存失败')
   } finally {

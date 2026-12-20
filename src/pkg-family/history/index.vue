@@ -232,7 +232,7 @@ onReachBottom(() => {
             :class="{ clickable: !!row.itemId }"
             @tap="openItem(row)"
           >
-            <image v-if="row.userAvatar" class="avatar" :src="row.userAvatar" mode="aspect-fill" />
+            <image v-if="row.userAvatar" class="avatar" :src="row.userAvatar" mode="aspectFill" />
             <view v-else class="avatar fallback">
               <uni-icons type="person-filled" size="16" color="#218357" />
             </view>

@@ -4,6 +4,7 @@ import { listItems } from '@/api/item'
 import type { ItemSummary } from '@/types/item'
 import { CATEGORY_ICON_MAP } from '@/utils/constants'
 import { quantityText } from '@/utils/format'
+import { formatLocationPath } from '@/utils/locationTree'
 import { useCatalogStore } from '@/stores/catalog'
 import { useUserStore } from '@/stores/user'
 import CategoryIcon from './CategoryIcon.vue'
@@ -46,8 +47,16 @@ function onInput(event: { detail: { value: string } }): void {
   timer = setTimeout(search, 300)
 }
 
-function select(item: ItemSummary): void {
-  emit('select', item)
+function select(id: number): void {
+  const target = list.value.find((entry) => entry.id === id)
+  if (target) {
+    emit('select', target)
+  }
+}
+
+function locationLabel(item: ItemSummary): string {
+  const path = formatLocationPath(item.locationPath, item.locationName, '')
+  return path ? `🏠 › ${path}` : '未指定位置'
 }
 
 function iconName(item: ItemSummary): string {
@@ -82,12 +91,12 @@ onUnmounted(() => {
         v-for="item in list"
         :key="item.id"
         class="picker-row"
-        @tap="select(item)"
+        @tap="select(item.id)"
       >
         <category-icon size="sm" :icon="iconName(item)" />
         <view class="picker-main">
           <text class="picker-name">{{ item.name }}</text>
-          <text class="picker-sub">{{ quantityText(item.quantity, item.unit) }} · {{ item.locationName || '未指定位置' }}</text>
+          <text class="picker-sub">{{ quantityText(item.quantity, item.unit) }} · {{ locationLabel(item) }}</text>
         </view>
       </view>
       <view v-if="loaded && !user.isLoggedIn" class="picker-tip">登录后可选择物品</view>

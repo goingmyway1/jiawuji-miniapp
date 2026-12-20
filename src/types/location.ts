@@ -52,4 +52,6 @@ export interface LocationPayload {
 
 export interface FlatLocation extends LocationItem {
   displayName: string
+  pathNames: string[]
+  fullPath: string
 }

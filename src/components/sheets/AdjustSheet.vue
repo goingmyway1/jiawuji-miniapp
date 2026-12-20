@@ -78,7 +78,7 @@ async function onConfirm(): Promise<void> {
           class="reason-input"
           placeholder="例如：盘点差异"
           placeholder-class="form-placeholder"
-          maxlength="100"
+          maxlength="255"
         />
       </view>
     </view>

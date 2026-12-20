@@ -19,7 +19,7 @@ type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE'
 
 export interface RequestOptions {
   method?: HttpMethod
-  data?: Record<string, unknown>
+  data?: object
   /** 库存与采购类写接口必传，同一次提交重试复用同一个值 */
   idempotencyKey?: string
   /** 登录接口传 false */

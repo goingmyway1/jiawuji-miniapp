@@ -53,7 +53,12 @@ async function onLogin(): Promise<void> {
   try {
     await user.login()
     const family = await user.loadFamily()
+    const pendingInvite = uni.getStorageSync('pending_invite_code') as string
     if (family) {
+      if (pendingInvite) {
+        uni.removeStorageSync('pending_invite_code')
+        toast(`你已在家庭「${family.name}」中，如需加入其他家庭请先退出`)
+      }
       backAfterLogin()
     } else {
       uni.reLaunch({ url: '/pages/family-setup/index' })

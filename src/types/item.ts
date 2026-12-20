@@ -37,6 +37,7 @@ export interface ItemSummary {
   stockState: StockState
   locationId: number | null
   locationName: string
+  locationPath: string[]
   expiryDate: string | null
   status: ItemStatus
   updatedAt: string
@@ -69,8 +70,8 @@ export interface ItemDetail extends ItemSummary {
   productionDate: string | null
   shelfLifeDays: number | null
   openedDate: string | null
-  locationPath: string
   recentLogs: ItemLog[]
+  createdBy: number
   createdAt: string
 }
 

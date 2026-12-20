@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import type { FlatLocation } from '@/types/location'
 import { loadFlatLocations } from '@/utils/locationTree'
+import { useUserStore } from '@/stores/user'
 
 const props = withDefaults(
   defineProps<{
@@ -16,10 +17,16 @@ const props = withDefaults(
 
 const emit = defineEmits<{ (e: 'update:modelValue', value: number | null): void }>()
 
+const user = useUserStore()
 const locations = ref<FlatLocation[]>([])
-const loading = ref(true)
+const loading = ref(false)
 
 async function load(): Promise<void> {
+  if (!user.isLoggedIn) {
+    locations.value = []
+    loading.value = false
+    return
+  }
   loading.value = true
   try {
     locations.value = await loadFlatLocations()
@@ -30,7 +37,17 @@ async function load(): Promise<void> {
   }
 }
 
-load()
+watch(
+  () => user.isLoggedIn,
+  (loggedIn) => {
+    if (loggedIn) {
+      load()
+    } else {
+      locations.value = []
+    }
+  },
+  { immediate: true }
+)
 
 function options(): { id: number | null; label: string }[] {
   const list: { id: number | null; label: string }[] = []
@@ -41,7 +58,7 @@ function options(): { id: number | null; label: string }[] {
     if (props.excludeIds.includes(item.id)) {
       return
     }
-    list.push({ id: item.id, label: item.displayName })
+    list.push({ id: item.id, label: item.fullPath ? `🏠 › ${item.fullPath}` : item.displayName })
   })
   return list
 }
@@ -51,7 +68,10 @@ function currentLabel(): string {
     return props.allowNull ? props.nullLabel : props.placeholder
   }
   const target = locations.value.find((item) => item.id === props.modelValue)
-  return target ? target.name : props.nullLabel
+  if (!target) {
+    return props.nullLabel
+  }
+  return target.fullPath ? `🏠 › ${target.fullPath}` : target.name
 }
 
 function currentIndex(): number {

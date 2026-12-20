@@ -119,7 +119,7 @@ onLoad((query) => {
         </view>
         <view class="note-row">
           <text class="form-label">描述</text>
-          <textarea v-model="description" class="note-input" placeholder="选填，例如：灶台下方柜子" placeholder-class="form-placeholder" maxlength="100" />
+          <textarea v-model="description" class="note-input" placeholder="选填，例如：灶台下方柜子" placeholder-class="form-placeholder" maxlength="255" />
         </view>
       </view>
 

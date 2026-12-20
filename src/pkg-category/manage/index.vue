@@ -55,7 +55,11 @@ function openCreate(): void {
   sheetVisible.value = true
 }
 
-function openEdit(category: Category): void {
+function openEdit(id: number): void {
+  const category = categories.value.find((item) => item.id === id)
+  if (!category) {
+    return
+  }
   if (category.isProtected) {
     toast('保护分类不可编辑')
     return
@@ -67,7 +71,11 @@ function openEdit(category: Category): void {
   sheetVisible.value = true
 }
 
-async function onDelete(category: Category): Promise<void> {
+async function onDelete(id: number): Promise<void> {
+  const category = categories.value.find((item) => item.id === id)
+  if (!category) {
+    return
+  }
   if (category.isProtected) {
     toast('保护分类不可删除')
     return
@@ -98,8 +106,8 @@ async function onSubmit(): Promise<void> {
     toast('请输入分类名称')
     return
   }
-  if (formName.value.trim().length > 16) {
-    toast('分类名称不能超过 16 个字')
+  if (formName.value.trim().length > 32) {
+    toast('分类名称不能超过 32 个字')
     return
   }
   submitting.value = true
@@ -159,8 +167,8 @@ onShow(load)
             <text class="cat-sub">{{ category.itemCount }} 件物品</text>
           </view>
           <view class="row-actions">
-            <text class="row-link" @tap="openEdit(category)">编辑</text>
-            <text class="row-link danger" @tap="onDelete(category)">删除</text>
+            <text class="row-link" @tap="openEdit(category.id)">编辑</text>
+            <text class="row-link danger" @tap="onDelete(category.id)">删除</text>
           </view>
         </view>
       </view>
@@ -185,7 +193,7 @@ onShow(load)
       <view class="form-block">
         <view class="form-item">
           <text class="form-label required">分类名称</text>
-          <input v-model="formName" class="form-input" placeholder="例如：清洁用品" placeholder-class="form-placeholder" maxlength="16" />
+          <input v-model="formName" class="form-input" placeholder="例如：清洁用品" placeholder-class="form-placeholder" maxlength="32" />
         </view>
         <view class="form-item">
           <text class="form-label">排序</text>

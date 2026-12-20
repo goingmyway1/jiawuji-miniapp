@@ -7,14 +7,14 @@ import { ApiError } from '@/utils/request'
 import { FAMILY_ICON_OPTIONS, familyIcon } from '@/utils/constants'
 import { formatDate } from '@/utils/format'
 import { features } from '@/utils/features'
-import { confirm, errorMessage, toast, toastError } from '@/utils/ui'
+import { confirm, errorMessage, getWindowMetrics, toast, toastError } from '@/utils/ui'
 import ErrorState from '@/components/ErrorState.vue'
 import GuestGuide from '@/components/GuestGuide.vue'
 import NicknameSheet from '@/components/NicknameSheet.vue'
 
 const user = useUserStore()
 // 自定义导航栏：背景图铺到屏幕顶部，内容需避开状态栏
-const statusBarHeight = uni.getSystemInfoSync().statusBarHeight || 20
+const statusBarHeight = getWindowMetrics().statusBarHeight
 const loading = ref(true)
 const error = ref('')
 const editVisible = ref(false)

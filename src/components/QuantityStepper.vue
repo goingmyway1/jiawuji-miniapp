@@ -44,7 +44,19 @@ function change(delta: number): void {
 }
 
 function onInput(event: { detail: { value: string } }): void {
-  text.value = event.detail.value
+  const raw = event.detail.value
+  text.value = raw
+  const trimmed = raw.trim()
+  if (!trimmed || trimmed === '-' || trimmed.endsWith('.')) {
+    return
+  }
+  const parsed = Number(trimmed)
+  if (Number.isFinite(parsed)) {
+    const next = normalize(parsed)
+    if (next !== props.modelValue) {
+      emit('update:modelValue', next)
+    }
+  }
 }
 
 function onBlur(): void {

@@ -51,6 +51,22 @@ const iconName = computed(() => {
 })
 
 const expiry = computed(() => expiryInfo(detail.value?.expiryDate))
+const locationSegments = computed<string[]>(() => {
+  const item = detail.value
+  if (!item) {
+    return []
+  }
+  if (Array.isArray(item.locationPath) && item.locationPath.length > 0) {
+    return item.locationPath.filter(Boolean)
+  }
+  return item.locationName ? [item.locationName] : []
+})
+const canDelete = computed(() => {
+  if (!detail.value) {
+    return false
+  }
+  return user.canManage || (!!user.user?.id && detail.value.createdBy === user.user.id)
+})
 const hasPurchaseInfo = computed(() => {
   const item = detail.value
   return !!item && (!!item.purchaseDate || item.purchasePrice !== null || !!item.expiryDate || !!item.openedDate)
@@ -234,7 +250,16 @@ onShow(reload)
       <view class="card">
         <view class="form-item" @tap="detail.status === 'ACTIVE' ? openSheet('move') : undefined">
           <text class="form-label">存放位置</text>
-          <text class="form-value">{{ detail.locationName || '未指定位置' }}</text>
+          <view class="form-value loc-crumb-wrap">
+            <template v-if="locationSegments.length > 0">
+              <uni-icons type="home-filled" size="15" color="#2fa36b" />
+              <template v-for="(seg, idx) in locationSegments" :key="idx">
+                <text class="loc-sep">›</text>
+                <text class="loc-seg" :class="{ leaf: idx === locationSegments.length - 1 }">{{ seg }}</text>
+              </template>
+            </template>
+            <text v-else class="loc-empty">未指定位置</text>
+          </view>
           <uni-icons v-if="detail.status === 'ACTIVE'" type="right" size="14" color="#9aa9a1" />
         </view>
         <view v-if="detail.minQuantity > 0" class="form-item">
@@ -327,7 +352,7 @@ onShow(reload)
           <view class="menu-row" @tap="onArchive">
             <text class="menu-label">归档物品</text>
           </view>
-          <view v-if="user.canManage" class="menu-row" @tap="onDelete">
+          <view v-if="canDelete" class="menu-row" @tap="onDelete">
             <text class="menu-label danger">删除物品</text>
           </view>
         </view>
@@ -454,6 +479,35 @@ onShow(reload)
 
 .note-row {
   padding: 20rpx 0;
+}
+
+.loc-crumb-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-right: 8rpx;
+}
+
+.loc-sep {
+  margin: 0 6rpx;
+  font-size: 24rpx;
+  color: $ink3;
+}
+
+.loc-seg {
+  font-size: 26rpx;
+  color: $ink2;
+}
+
+.loc-seg.leaf {
+  color: $green-d;
+  font-weight: 600;
+}
+
+.loc-empty {
+  font-size: 26rpx;
+  color: $ink3;
 }
 
 .note-text {

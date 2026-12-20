@@ -49,8 +49,12 @@ const categoryOptions = computed(() => [
 ])
 
 const locationOptions = computed(() => [
-  { id: 0, label: '全部位置' },
-  ...locations.value.map((item) => ({ id: item.id, label: item.displayName }))
+  { id: 0, label: '全部位置', chipLabel: '全部位置' },
+  ...locations.value.map((item) => ({
+    id: item.id,
+    label: item.fullPath ? `🏠 › ${item.fullPath}` : item.displayName,
+    chipLabel: item.name
+  }))
 ])
 
 const hasFilter = computed(
@@ -235,7 +239,7 @@ onUnmounted(() => {
         <view class="filter-chip" :class="{ active: categoryId > 0 }">{{ categoryOptions[categoryIndex()].label }}</view>
       </picker>
       <picker mode="selector" :range="locationOptions.map((item) => item.label)" :value="locationIndex()" @change="onLocationChange">
-        <view class="filter-chip" :class="{ active: locationId > 0 }">{{ locationOptions[locationIndex()].label }}</view>
+        <view class="filter-chip" :class="{ active: locationId > 0 }">{{ locationOptions[locationIndex()].chipLabel }}</view>
       </picker>
       <picker mode="selector" :range="ITEM_SORT_OPTIONS.map((item) => item.label)" :value="sortIndex()" @change="onSortChange">
         <view class="filter-chip">{{ ITEM_SORT_OPTIONS[sortIndex()].label }}</view>
@@ -257,7 +261,7 @@ onUnmounted(() => {
     />
     <template v-else>
       <view class="list">
-        <item-card v-for="item in pager.list.value" :key="item.id" :item="item" @tap="goDetail" />
+        <item-card v-for="item in pager.list.value" :key="item.id" :item="item" @select="goDetail(item.id)" />
       </view>
       <view v-if="pager.loading.value" class="loading-tip">加载中…</view>
       <view v-else-if="!pager.hasMore.value && pager.list.value.length > 0" class="loading-tip">没有更多了</view>

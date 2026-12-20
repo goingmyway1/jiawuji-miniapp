@@ -108,6 +108,7 @@ async function onConfirm(): Promise<void> {
 
 <template>
   <bottom-sheet :visible="visible" :closable="!submitting" title="记录使用" @update:visible="emit('update:visible', $event)">
+    <template v-if="visible">
     <view v-if="!selected" class="sheet-block">
       <item-picker-inline @select="pickItem" />
     </view>
@@ -133,7 +134,7 @@ async function onConfirm(): Promise<void> {
       </view>
       <view class="form-item">
         <text class="form-label">备注</text>
-        <input v-model="note" class="form-input" placeholder="选填" placeholder-class="form-placeholder" maxlength="100" />
+        <input v-model="note" class="form-input" placeholder="选填" placeholder-class="form-placeholder" maxlength="255" />
       </view>
       <view class="preview">
         <text class="preview-label">使用后库存</text>
@@ -142,6 +143,7 @@ async function onConfirm(): Promise<void> {
       <text v-if="amount > maxQuantity" class="form-error">数量超过当前库存，请改用调整库存</text>
       <view class="rechoose" @tap="selected = null">重新选择物品</view>
     </view>
+    </template>
     <template #footer>
       <view class="btn btn-primary" :class="{ disabled: !canSubmit }" @tap="onConfirm">
         {{ submitting ? '提交中…' : '确认使用' }}
