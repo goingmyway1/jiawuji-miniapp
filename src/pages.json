@@ -24,11 +24,11 @@
     },
     {
       "path": "pages/restock/index",
-      "style": { "navigationBarTitleText": "补货", "enablePullDownRefresh": true }
+      "style": { "navigationBarTitleText": "补货清单", "enablePullDownRefresh": true }
     },
     {
       "path": "pages/locations/index",
-      "style": { "navigationBarTitleText": "位置", "enablePullDownRefresh": true }
+      "style": { "navigationBarTitleText": "收纳空间", "enablePullDownRefresh": true }
     },
     {
       "path": "pages/family/index",
@@ -58,6 +58,7 @@
         { "path": "invite/index", "style": { "navigationBarTitleText": "邀请成员" } },
         { "path": "history/index", "style": { "navigationBarTitleText": "操作历史" } },
         { "path": "stats/index", "style": { "navigationBarTitleText": "统计分析" } },
+        { "path": "checklists/index", "style": { "navigationBarTitleText": "常备清单自检" } },
         { "path": "settings/index", "style": { "navigationBarTitleText": "提醒设置" } },
         { "path": "account/index", "style": { "navigationBarTitleText": "账号与隐私" } }
       ]
@@ -95,12 +96,12 @@
   "globalStyle": {
     "navigationBarTextStyle": "black",
     "navigationBarTitleText": "物有所家",
-    "navigationBarBackgroundColor": "#f1faf5",
-    "backgroundColor": "#f1faf5"
+    "navigationBarBackgroundColor": "#faf7f2",
+    "backgroundColor": "#faf7f2"
   },
   "tabBar": {
-    "color": "#9aa9a1",
-    "selectedColor": "#218357",
+    "color": "#9c9488",
+    "selectedColor": "#226042",
     "backgroundColor": "#ffffff",
     "borderStyle": "white",
     "list": [

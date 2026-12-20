@@ -50,6 +50,21 @@ export interface LocationPayload {
   sortOrder?: number
 }
 
+export interface ApplyLocationTemplateResult {
+  templateKey: string
+  createdCount: number
+}
+
+export type StickerThemeKey = 'cream' | 'botanical' | 'retro' | 'berry'
+
+export interface LocationWxacodeView {
+  base64Png: string
+  locationName: string
+  fullPath: string
+  theme?: StickerThemeKey
+  placeholder: boolean
+}
+
 export interface FlatLocation extends LocationItem {
   displayName: string
   pathNames: string[]

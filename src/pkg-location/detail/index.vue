@@ -3,28 +3,40 @@ import { ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { deleteLocation, getLocation } from '@/api/location'
 import type { LocationDetail } from '@/types/location'
-import { LOCATION_TYPE_ICON, LOCATION_TYPE_TEXT } from '@/utils/constants'
-import { quantityText } from '@/utils/format'
+import { LOCATION_TYPE_TEXT } from '@/utils/constants'
+import { expiryInfo, quantityText } from '@/utils/format'
 import { ApiError } from '@/utils/request'
 import { confirm, errorMessage, toast, toastError } from '@/utils/ui'
 import { useCatalogStore } from '@/stores/catalog'
+import { useUserStore } from '@/stores/user'
+import LocationIcon from '@/components/LocationIcon.vue'
 import StatusPill from '@/components/StatusPill.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import LocationBreadcrumb from '@/components/LocationBreadcrumb.vue'
 import BottomSheet from '@/components/BottomSheet.vue'
 import LocationPickerInline from '@/components/LocationPickerInline.vue'
+import LocationStickerSheet from '@/components/sheets/LocationStickerSheet.vue'
 
 const catalog = useCatalogStore()
+const user = useUserStore()
 const locationId = ref(0)
 const detail = ref<LocationDetail | null>(null)
 const loading = ref(true)
 const error = ref('')
 const strategyVisible = ref(false)
+const stickerVisible = ref(false)
 const targetLocationId = ref<number | null>(null)
 const deleting = ref(false)
 
 async function reload(): Promise<void> {
   if (!locationId.value) {
+    loading.value = false
+    error.value = '未找到对应的收纳空间'
+    return
+  }
+  if (!user.isLoggedIn) {
+    uni.setStorageSync('post_login_redirect', `/pkg-location/detail/index?id=${locationId.value}`)
+    uni.redirectTo({ url: '/pages/login/index?from=guard' })
     return
   }
   if (!detail.value) {
@@ -60,6 +72,13 @@ function goChild(id: number): void {
 
 function goItem(id: number): void {
   uni.navigateTo({ url: `/pkg-item/detail/index?id=${id}` })
+}
+
+function goCreateItemHere(): void {
+  if (!detail.value) {
+    return
+  }
+  uni.navigateTo({ url: `/pkg-item/edit/index?mode=create&locationId=${detail.value.id}` })
 }
 
 function goCreateChild(): void {
@@ -127,6 +146,14 @@ async function onUnassignDelete(): Promise<void> {
 }
 
 onLoad((query) => {
+  if (query?.scene) {
+    const decoded = decodeURIComponent(String(query.scene))
+    const match = decoded.match(/(?:^|&)loc=(\d+)/)
+    if (match) {
+      locationId.value = Number(match[1])
+      return
+    }
+  }
   locationId.value = Number(query?.id || 0)
 })
 
@@ -142,9 +169,8 @@ onShow(reload)
 
       <view class="hero card">
         <view class="hero-head">
-          <view class="loc-icon">
-            <uni-icons :type="LOCATION_TYPE_ICON[detail.type]" size="28" color="#218357" />
-          </view>
+          <location-icon :type="detail.type" size="lg" />
+
           <view class="hero-main">
             <view class="hero-title-row">
               <text class="hero-name">{{ detail.name }}</text>
@@ -152,55 +178,74 @@ onShow(reload)
             </view>
             <text v-if="detail.description" class="hero-desc">{{ detail.description }}</text>
           </view>
+
+          <view class="sticker-pill" @tap="stickerVisible = true">
+            <uni-icons type="scan" size="15" color="#c8663e" />
+            <text class="sticker-pill-text">生成箱贴</text>
+          </view>
         </view>
+
         <view class="stat-row">
           <view class="stat">
-            <text class="stat-num">{{ detail.itemCount }}</text>
+            <text class="stat-num num-tabular">{{ detail.itemCount }}</text>
             <text class="stat-label">物品</text>
           </view>
           <view class="stat">
-            <text class="stat-num warn">{{ detail.lowCount }}</text>
+            <text class="stat-num warn num-tabular">{{ detail.lowCount }}</text>
             <text class="stat-label">偏低</text>
           </view>
           <view class="stat">
-            <text class="stat-num danger">{{ detail.outCount }}</text>
+            <text class="stat-num danger num-tabular">{{ detail.outCount }}</text>
             <text class="stat-label">缺货</text>
           </view>
           <view class="stat">
-            <text class="stat-num">{{ detail.childCount }}</text>
+            <text class="stat-num num-tabular">{{ detail.childCount }}</text>
             <text class="stat-label">子位置</text>
           </view>
         </view>
       </view>
 
-      <view class="card" v-if="detail.children.length">
+      <!-- 子位置卡片 -->
+      <view class="card">
         <view class="card-title-row">
-          <text class="card-title">子位置</text>
-          <text class="card-link" @tap="goCreateChild">+ 添加</text>
+          <text class="card-title">下属子位置</text>
+          <text class="card-link" @tap="goCreateChild">+ 添加子位置</text>
+        </view>
+        <view v-if="detail.children.length === 0" class="muted empty-line">
+          暂无下级抽屉或收纳箱，可点击右上角细分
         </view>
         <view v-for="child in detail.children" :key="child.id" class="child-row" @tap="goChild(child.id)">
-          <view class="child-icon">
-            <uni-icons :type="LOCATION_TYPE_ICON[child.type]" size="16" color="#218357" />
-          </view>
+          <location-icon :type="child.type" size="sm" />
           <view class="child-main">
             <text class="child-name">{{ child.name }}</text>
-            <text class="child-sub">{{ child.childCount }} 个子位置 · {{ child.itemCount }} 件物品</text>
+            <text class="child-sub num-tabular">{{ child.childCount }} 个子位置 · {{ child.itemCount }} 件物品</text>
           </view>
-          <uni-icons type="right" size="14" color="#9aa9a1" />
+          <uni-icons type="right" size="14" color="#9c9488" />
         </view>
       </view>
 
+      <!-- 位置内物品 -->
       <view class="card">
         <view class="card-title-row">
-          <text class="card-title">位置内物品</text>
+          <text class="card-title">存放于此的物品</text>
+          <text class="card-link" @tap="goCreateItemHere">+ 记一件</text>
         </view>
-        <view v-if="detail.items.length === 0" class="muted empty-line">该位置暂无物品</view>
+        <view v-if="detail.items.length === 0" class="muted empty-line">该位置当前没有直接存放的物品</view>
         <view v-for="entry in detail.items" :key="entry.itemId" class="item-row" @tap="goItem(entry.itemId)">
           <view class="item-main">
             <text class="item-name">{{ entry.name }}</text>
-            <text class="item-sub">{{ quantityText(entry.quantity, entry.unit) }}</text>
+            <view class="item-meta">
+              <text class="item-sub num-tabular">{{ quantityText(entry.quantity, entry.unit) }}</text>
+              <text
+                v-if="expiryInfo(entry.expiryDate).state !== 'none'"
+                class="item-exp num-tabular"
+                :class="expiryInfo(entry.expiryDate).state"
+              >
+                {{ expiryInfo(entry.expiryDate).text }}
+              </text>
+            </view>
           </view>
-          <status-pill :state="entry.status" />
+          <status-pill v-if="entry.status !== 'NORMAL'" :state="entry.status" />
         </view>
       </view>
 
@@ -208,6 +253,12 @@ onShow(reload)
         <view class="btn btn-secondary action-btn" @tap="goEdit">编辑位置</view>
         <view class="btn btn-danger action-btn" @tap="onDelete">删除位置</view>
       </view>
+
+      <location-sticker-sheet
+        v-model:visible="stickerVisible"
+        :location-id="detail.id"
+        :item-count="detail.itemCount"
+      />
     </template>
 
     <bottom-sheet v-if="detail" v-model:visible="strategyVisible" title="位置内还有物品">
@@ -234,7 +285,7 @@ onShow(reload)
 <style scoped lang="scss">
 .location-detail {
   padding-top: 24rpx;
-  padding-bottom: calc(40rpx + env(safe-area-inset-bottom));
+  padding-bottom: calc(48rpx + env(safe-area-inset-bottom));
 }
 
 .loading-tip {
@@ -253,18 +304,8 @@ onShow(reload)
   align-items: center;
 }
 
-.loc-icon {
-  width: 96rpx;
-  height: 96rpx;
-  border-radius: 28rpx;
-  background: $green-l;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
 .hero-main {
-  margin-left: 24rpx;
+  margin: 0 18rpx 0 22rpx;
   flex: 1;
   min-width: 0;
 }
@@ -275,29 +316,51 @@ onShow(reload)
 }
 
 .hero-name {
-  font-size: 36rpx;
+  font-size: 34rpx;
   font-weight: 700;
   color: $ink;
-  max-width: 320rpx;
+  max-width: 240rpx;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
 .type-tag {
-  margin-left: 12rpx;
+  margin-left: 10rpx;
   font-size: 20rpx;
   color: $blue;
-  background: #eef3fb;
+  background: $blue-l;
   border-radius: 8rpx;
   padding: 2rpx 10rpx;
+  flex-shrink: 0;
 }
 
 .hero-desc {
   display: block;
-  margin-top: 8rpx;
-  font-size: 24rpx;
+  margin-top: 6rpx;
+  font-size: 23rpx;
   color: $ink2;
+}
+
+.sticker-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 60rpx;
+  padding: 0 20rpx;
+  border-radius: $radius-pill;
+  background: $terra-l;
+  flex-shrink: 0;
+}
+
+.sticker-pill:active {
+  opacity: 0.85;
+}
+
+.sticker-pill-text {
+  margin-left: 8rpx;
+  font-size: 23rpx;
+  font-weight: 600;
+  color: $terra;
 }
 
 .stat-row {
@@ -351,6 +414,7 @@ onShow(reload)
 
 .card-link {
   font-size: 24rpx;
+  font-weight: 600;
   color: $green-d;
   padding: 8rpx 0;
 }
@@ -358,22 +422,12 @@ onShow(reload)
 .child-row {
   display: flex;
   align-items: center;
-  padding: 20rpx 0;
+  padding: 18rpx 0;
   border-bottom: 1px solid $line;
 }
 
 .child-row:last-child {
   border-bottom: none;
-}
-
-.child-icon {
-  width: 64rpx;
-  height: 64rpx;
-  border-radius: 20rpx;
-  background: $green-l;
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
 .child-main {
@@ -397,7 +451,7 @@ onShow(reload)
 }
 
 .empty-line {
-  padding: 20rpx 0 8rpx;
+  padding: 18rpx 0 8rpx;
 }
 
 .item-row {
@@ -419,14 +473,33 @@ onShow(reload)
 .item-name {
   display: block;
   font-size: 28rpx;
+  font-weight: 500;
   color: $ink;
 }
 
-.item-sub {
-  display: block;
+.item-meta {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
   margin-top: 4rpx;
-  font-size: 22rpx;
+}
+
+.item-sub {
+  font-size: 23rpx;
   color: $ink2;
+}
+
+.item-exp {
+  font-size: 20rpx;
+  padding: 2rpx 12rpx;
+  border-radius: $radius-pill;
+  background: $amber-l;
+  color: $amber;
+}
+
+.item-exp.expired {
+  background: $red-l;
+  color: $red;
 }
 
 .actions {

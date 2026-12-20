@@ -53,14 +53,14 @@ onUnmounted(() => {
 }
 
 .undo-text {
-  color: #ffffff;
+  color: $card;
   font-size: 26rpx;
   flex: 1;
   margin-right: 20rpx;
 }
 
 .undo-action {
-  color: #7fe0ae;
+  color: $amber-l;
   font-size: 26rpx;
   font-weight: 600;
   padding: 8rpx 4rpx;
@@ -68,7 +68,7 @@ onUnmounted(() => {
 
 .undo-progress {
   height: 4rpx;
-  background: #7fe0ae;
+  background: $terra;
   animation: shrink 5s linear forwards;
 }
 

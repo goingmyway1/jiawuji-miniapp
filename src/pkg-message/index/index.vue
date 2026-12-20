@@ -125,7 +125,7 @@ onReachBottom(() => {
         @tap="openMessage(item.id)"
       >
         <view class="msg-icon" :class="meta(item.type).tone">
-          <uni-icons :type="meta(item.type).icon" size="20" color="#218357" />
+          <uni-icons :type="meta(item.type).icon" size="20" color="#226042" />
         </view>
         <view class="msg-main">
           <view class="msg-head">
@@ -178,7 +178,7 @@ onReachBottom(() => {
 
 .tab.active {
   background: $green;
-  color: #fff;
+  color: $card;
   font-weight: 600;
 }
 
@@ -223,11 +223,11 @@ onReachBottom(() => {
 }
 
 .msg-icon.danger {
-  background: #fdecec;
+  background: $red-l;
 }
 
 .msg-icon.info {
-  background: #f2eefc;
+  background: $purple-l;
 }
 
 .msg-main {

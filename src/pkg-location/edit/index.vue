@@ -7,6 +7,7 @@ import { LOCATION_TYPE_OPTIONS } from '@/utils/constants'
 import { errorMessage, toast, toastError } from '@/utils/ui'
 import { useCatalogStore } from '@/stores/catalog'
 import { loadFlatLocations } from '@/utils/locationTree'
+import LocationIcon from '@/components/LocationIcon.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import LocationPickerInline from '@/components/LocationPickerInline.vue'
 
@@ -44,6 +45,10 @@ async function init(): Promise<void> {
   } finally {
     loading.value = false
   }
+}
+
+function selectType(val: LocationType): void {
+  type.value = val
 }
 
 async function onSubmit(): Promise<void> {
@@ -91,6 +96,9 @@ onLoad((query) => {
   mode.value = query?.mode === 'edit' ? 'edit' : 'create'
   locationId.value = Number(query?.id || 0)
   parentId.value = query?.parentId ? Number(query.parentId) : null
+  if (parentId.value) {
+    type.value = 'CABINET'
+  }
   init()
 })
 </script>
@@ -101,29 +109,42 @@ onLoad((query) => {
     <error-state v-else-if="loadError" :message="loadError" @retry="init" />
     <template v-else>
       <view class="card">
-        <view class="form-item">
-          <text class="form-label required">名称</text>
-          <input v-model="name" class="form-input" placeholder="例如：厨房" placeholder-class="form-placeholder" maxlength="32" />
+        <view class="name-col-full">
+          <text class="field-caption required">位置名称</text>
+          <input
+            v-model="name"
+            class="loc-name-input"
+            placeholder="例如：厨房、2号换季箱"
+            placeholder-class="form-placeholder"
+            maxlength="32"
+          />
         </view>
+
         <view class="form-item">
           <text class="form-label">上级位置</text>
           <location-picker-inline
             v-model="parentId"
-            null-label="顶层位置"
+            null-label="顶层空间（房间）"
             :exclude-ids="excludeIds"
           />
         </view>
         <view class="form-item">
-          <text class="form-label">排序</text>
-          <input v-model="sortOrder" class="form-input" type="number" placeholder="0" placeholder-class="form-placeholder" />
+          <text class="form-label">排序权重</text>
+          <input v-model="sortOrder" class="form-input num-tabular" type="number" placeholder="0" placeholder-class="form-placeholder" />
         </view>
         <view class="note-row">
-          <text class="form-label">描述</text>
-          <textarea v-model="description" class="note-input" placeholder="选填，例如：灶台下方柜子" placeholder-class="form-placeholder" maxlength="255" />
+          <text class="form-label">位置说明</text>
+          <textarea
+            v-model="description"
+            class="note-input"
+            placeholder="选填，例如：床底右侧透明箱、灶台下方第2格"
+            placeholder-class="form-placeholder"
+            maxlength="255"
+          />
         </view>
       </view>
 
-      <text class="section-title">位置类型</text>
+      <text class="section-title">空间类型</text>
       <view class="card type-card">
         <view class="type-grid">
           <view
@@ -131,15 +152,13 @@ onLoad((query) => {
             :key="option.value"
             class="type-option"
             :class="{ active: type === option.value }"
-            @tap="type = option.value"
+            @tap="selectType(option.value)"
           >
-            <view class="type-icon">
-              <uni-icons :type="option.icon" size="20" color="#218357" />
-            </view>
+            <location-icon :type="option.value" size="md" />
             <text class="type-label">{{ option.label }}</text>
           </view>
         </view>
-        <text class="type-tip">位置最多 5 层，父级不能选择自身或子位置</text>
+        <text class="type-tip">最多支持 5 层嵌套（如：主卧 › 衣柜 › 上层 › 收纳盒 A）</text>
       </view>
 
       <view class="submit-wrap">
@@ -154,7 +173,7 @@ onLoad((query) => {
 <style scoped lang="scss">
 .location-edit {
   padding-top: 24rpx;
-  padding-bottom: calc(40rpx + env(safe-area-inset-bottom));
+  padding-bottom: calc(48rpx + env(safe-area-inset-bottom));
 }
 
 .loading-tip {
@@ -164,16 +183,41 @@ onLoad((query) => {
   padding: 80rpx 0;
 }
 
+.name-col-full {
+  padding-bottom: 24rpx;
+  border-bottom: 1px solid $line;
+}
+
+.field-caption {
+  font-size: 24rpx;
+  font-weight: 600;
+  color: $ink2;
+}
+
+.field-caption.required::after {
+  content: '*';
+  color: $red;
+  margin-left: 4rpx;
+}
+
+.loc-name-input {
+  margin-top: 12rpx;
+  font-size: 32rpx;
+  font-weight: 600;
+  color: $ink;
+  height: 56rpx;
+}
+
 .note-row {
-  padding: 20rpx 0;
+  padding: 20rpx 0 4rpx;
 }
 
 .note-input {
   width: 100%;
-  height: 140rpx;
-  background: $bg;
+  height: 130rpx;
+  background: $surface-subtle;
   border-radius: 20rpx;
-  padding: 20rpx;
+  padding: 18rpx 20rpx;
   margin-top: 12rpx;
   font-size: 26rpx;
   box-sizing: border-box;
@@ -194,20 +238,12 @@ onLoad((query) => {
   flex-direction: column;
   align-items: center;
   padding: 16rpx 0;
+  border-radius: 24rpx;
+  box-sizing: border-box;
+  border: 1.5px solid transparent;
 }
 
-.type-icon {
-  width: 84rpx;
-  height: 84rpx;
-  border-radius: 50%;
-  background: $bg;
-  border: 2rpx solid transparent;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.type-option.active .type-icon {
+.type-option.active {
   background: $green-l;
   border-color: $green;
 }
@@ -218,11 +254,16 @@ onLoad((query) => {
   color: $ink2;
 }
 
+.type-option.active .type-label {
+  color: $green-d;
+  font-weight: 600;
+}
+
 .type-tip {
   display: block;
   font-size: 22rpx;
   color: $ink3;
-  padding: 8rpx 0;
+  padding: 14rpx 0 4rpx;
 }
 
 .submit-wrap {

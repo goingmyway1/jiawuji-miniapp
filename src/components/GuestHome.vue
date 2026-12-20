@@ -3,25 +3,22 @@ const emit = defineEmits<{ (e: 'login'): void }>()
 
 const features = [
   {
+    icon: 'location-filled',
+    tone: 'green',
+    title: '一搜就知道在哪',
+    desc: '按房间、柜子、收纳盒分层登记，全家不再翻箱倒柜'
+  },
+  {
     icon: 'sound',
-    color: '#c9762a',
-    bg: '#fdf1e5',
-    title: '库存预警',
-    desc: '数量触及最低库存时提醒你补货'
+    tone: 'amber',
+    title: '安全线自动补货',
+    desc: '库存跌破安全线自动进待买清单，超市采购一键入库'
   },
   {
     icon: 'calendar',
-    color: '#8b6cef',
-    bg: '#f2eefc',
-    title: '临期提醒',
-    desc: '到期前 30 天提醒，不再放过期品'
-  },
-  {
-    icon: 'staff',
-    color: '#5b8ff9',
-    bg: '#eef3fb',
-    title: '家庭共享',
-    desc: '家人共同记录，物品信息实时同步'
+    tone: 'terra',
+    title: '临期与开封提醒',
+    desc: '支持到期日与开封后有效天数提醒，告别过期浪费'
   }
 ]
 </script>
@@ -29,17 +26,22 @@ const features = [
 <template>
   <view class="guest-home">
     <view class="hero card">
-      <text class="hero-title">让家里每一样东西，都有迹可循</text>
-      <text class="hero-desc">登录后即可记录物品，库存不足、临近到期都会及时提醒你</text>
+      <text class="hero-kicker">物有所家 · 家庭收纳账本</text>
+      <text class="hero-title">让家里每一样东西，都有自己的「家」</text>
+      <text class="hero-desc">登录后与家人共用一份居家清单，找得到、记得清、不缺货</text>
       <view class="btn btn-primary hero-btn" @tap="emit('login')">微信一键登录</view>
-      <text class="hero-note">登录后创建你的家庭，或通过邀请加入家人的家庭</text>
+      <text class="hero-note">登录后可一键套用户型模板，或输入邀请码加入家庭</text>
     </view>
 
     <text class="section-title">登录后你将获得</text>
     <view class="card feature-list">
       <view v-for="item in features" :key="item.icon" class="feature">
-        <view class="feature-icon" :style="{ backgroundColor: item.bg }">
-          <uni-icons :type="item.icon" size="20" :color="item.color" />
+        <view class="feature-icon" :class="item.tone">
+          <uni-icons
+            :type="item.icon"
+            size="20"
+            :color="item.tone === 'green' ? '#2f7d57' : item.tone === 'amber' ? '#d9822b' : '#c8663e'"
+          />
         </view>
         <view class="feature-copy">
           <text class="feature-title">{{ item.title }}</text>
@@ -57,7 +59,18 @@ const features = [
   align-items: center;
   padding: 48rpx 36rpx;
   text-align: center;
-  background: linear-gradient(180deg, #f6fcf9 0%, #ffffff 100%);
+  background: linear-gradient(180deg, $surface-subtle 0%, $card 70%);
+}
+
+.hero-kicker {
+  font-size: 22rpx;
+  font-weight: 600;
+  letter-spacing: 2rpx;
+  color: $terra;
+  background: $terra-l;
+  padding: 6rpx 20rpx;
+  border-radius: $radius-pill;
+  margin-bottom: 18rpx;
 }
 
 .hero-title {
@@ -77,7 +90,7 @@ const features = [
 .hero-btn {
   width: 100%;
   margin-top: 36rpx;
-  box-shadow: 0 10rpx 24rpx rgba(33, 131, 87, 0.26);
+  box-shadow: $shadow-float;
 }
 
 .hero-note {
@@ -103,11 +116,23 @@ const features = [
 .feature-icon {
   width: 76rpx;
   height: 76rpx;
-  border-radius: 50%;
+  border-radius: 24rpx;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+}
+
+.feature-icon.green {
+  background: $green-l;
+}
+
+.feature-icon.amber {
+  background: $amber-l;
+}
+
+.feature-icon.terra {
+  background: $terra-l;
 }
 
 .feature-copy {

@@ -24,10 +24,11 @@ function close(): void {
 <template>
   <view v-if="visible" class="sheet-mask" @tap="close" @touchmove.stop.prevent>
     <view class="sheet" @tap.stop>
+      <view class="sheet-grabber" />
       <view class="sheet-head">
         <text class="sheet-title">{{ title }}</text>
         <view v-if="closable" class="sheet-close" @tap="close">
-          <uni-icons type="closeempty" size="20" color="#6b7f74" />
+          <uni-icons type="closeempty" size="20" color="#655e54" />
         </view>
       </view>
       <scroll-view scroll-y class="sheet-body">
@@ -47,7 +48,7 @@ function close(): void {
   right: 0;
   top: 0;
   bottom: 0;
-  background: rgba(10, 30, 20, 0.35);
+  background: rgba(39, 36, 31, 0.38);
   z-index: 100;
   display: flex;
   align-items: flex-end;
@@ -55,7 +56,7 @@ function close(): void {
 
 .sheet {
   width: 100%;
-  max-height: 80vh;
+  max-height: 82vh;
   background: $card;
   border-radius: 40rpx 40rpx 0 0;
   display: flex;
@@ -63,11 +64,19 @@ function close(): void {
   animation: slide-up 0.2s ease-out;
 }
 
+.sheet-grabber {
+  width: 72rpx;
+  height: 8rpx;
+  border-radius: $radius-pill;
+  background: $line;
+  margin: 16rpx auto 0;
+}
+
 .sheet-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 28rpx 32rpx 12rpx;
+  padding: 16rpx 32rpx 12rpx;
 }
 
 .sheet-title {
@@ -77,15 +86,15 @@ function close(): void {
 }
 
 .sheet-close {
-  width: 88rpx;
-  height: 88rpx;
+  width: 72rpx;
+  height: 72rpx;
   display: flex;
   align-items: center;
   justify-content: flex-end;
 }
 
 .sheet-body {
-  max-height: 60vh;
+  max-height: 62vh;
   padding: 0 32rpx;
   box-sizing: border-box;
 }

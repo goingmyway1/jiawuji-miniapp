@@ -1,6 +1,14 @@
 import { request } from '@/utils/request'
 import { buildQuery } from './query'
-import type { LocationDetail, LocationItem, LocationPayload, LocationType } from '@/types/location'
+import type {
+  ApplyLocationTemplateResult,
+  LocationDetail,
+  LocationItem,
+  LocationPayload,
+  LocationType,
+  LocationWxacodeView,
+  StickerThemeKey
+} from '@/types/location'
 
 export interface LocationQuery {
   type?: LocationType
@@ -21,6 +29,23 @@ export function createLocation(payload: LocationPayload): Promise<LocationItem> 
 
 export function updateLocation(id: number, payload: LocationPayload): Promise<LocationItem> {
   return request<LocationItem>(`/locations/${id}`, { method: 'PUT', data: payload })
+}
+
+export function applyLocationTemplate(
+  templateKey: string,
+  skipExisting = true
+): Promise<ApplyLocationTemplateResult> {
+  return request<ApplyLocationTemplateResult>('/locations/templates/apply', {
+    method: 'POST',
+    data: { templateKey, skipExisting }
+  })
+}
+
+export function getLocationWxacode(
+  id: number,
+  theme: StickerThemeKey = 'cream'
+): Promise<LocationWxacodeView> {
+  return request<LocationWxacodeView>(`/locations/${id}/wxacode${buildQuery({ theme })}`)
 }
 
 export function deleteLocation(

@@ -11,7 +11,79 @@ export const COUNT_UNITS = [
 /** 重量单位：最多 3 位小数 */
 export const WEIGHT_UNITS = ['克', '千克'] as const
 
-export const COMMON_UNITS: string[] = ['个', '件', '包', '盒', '瓶', '罐', '袋', '卷', '箱', '组', '桶', '克', '千克']
+export const COMMON_UNITS: string[] = ['个', '件', '包', '盒', '瓶', '罐', '袋', '卷', '箱', '组', '桶', '支', '片', '克', '千克']
+
+/** 首屏极简录入快捷点选单位胶囊 */
+export const QUICK_UNITS: string[] = ['个', '包', '瓶', '盒', '袋', '卷']
+
+/** 保质期天数快捷预设 */
+export const SHELF_LIFE_PRESETS: { label: string; days: number }[] = [
+  { label: '7天', days: 7 },
+  { label: '15天', days: 15 },
+  { label: '30天', days: 30 },
+  { label: '90天', days: 90 },
+  { label: '半年', days: 180 },
+  { label: '1年', days: 365 }
+]
+
+/** 开封后有效天数（PAO）快捷预设 */
+export const PAO_SHELF_PRESETS: { label: string; days: number }[] = [
+  { label: '3天', days: 3 },
+  { label: '7天', days: 7 },
+  { label: '15天', days: 15 },
+  { label: '30天', days: 30 },
+  { label: '90天', days: 90 },
+  { label: '6个月', days: 180 }
+]
+
+/** 耗材定期更换周期快捷预设 */
+export const REPLACE_CYCLE_PRESETS: { label: string; days: number }[] = [
+  { label: '15天', days: 15 },
+  { label: '30天(月)', days: 30 },
+  { label: '90天(季)', days: 90 },
+  { label: '180天(半年)', days: 180 },
+  { label: '365天(年)', days: 365 }
+]
+
+export interface SpaceTemplateOption {
+  key: 'minimal_rental' | 'solo_studio' | 'couple_nest' | 'family_kids'
+  title: string
+  badge: string
+  desc: string
+  roomsPreview: string[]
+}
+
+/** 建家空间户型模板 */
+export const SPACE_TEMPLATE_OPTIONS: SpaceTemplateOption[] = [
+  {
+    key: 'minimal_rental',
+    title: '租房极简',
+    badge: '约 9 个空间',
+    desc: '适合开间或合租卧室，快速理清衣柜、小冰箱与洗漱台',
+    roomsPreview: ['卧室', '厨房角落', '卫浴']
+  },
+  {
+    key: 'solo_studio',
+    title: '独居公寓',
+    badge: '约 13 个空间',
+    desc: '一室一厅精致独居，覆盖玄关、医药箱、冰箱分温区与镜柜',
+    roomsPreview: ['玄关', '客厅', '厨房', '卫生间']
+  },
+  {
+    key: 'couple_nest',
+    title: '二人世界',
+    badge: '约 17 个空间',
+    desc: '两口之家最常用布局，含零食茶饮柜、换季床底箱与日化囤货柜',
+    roomsPreview: ['玄关', '客厅', '主卧', '厨房', '卫生间']
+  },
+  {
+    key: 'family_kids',
+    title: '有娃三居室',
+    badge: '约 24 个空间',
+    desc: '增加儿童房玩具绘本区与母婴奶粉纸尿裤囤货专区',
+    roomsPreview: ['客厅', '主卧', '儿童房', '母婴专区', '厨房', '卫生间']
+  }
+]
 
 export function isCountUnit(unit: string): boolean {
   return !(WEIGHT_UNITS as readonly string[]).includes(unit)
@@ -25,9 +97,9 @@ export const STOCK_STATE_TEXT: Record<string, string> = {
 
 export const ITEM_SORT_OPTIONS: { value: ItemSort; label: string }[] = [
   { value: 'recent', label: '最近添加' },
-  { value: 'name', label: '名称' },
+  { value: 'name', label: '按名称' },
   { value: 'low', label: '库存不足优先' },
-  { value: 'expiry', label: '即将过期' }
+  { value: 'expiry', label: '即将过期优先' }
 ]
 
 export const ITEM_STATUS_OPTIONS: { value: '' | 'LOW' | 'OUT'; label: string }[] = [
@@ -78,7 +150,6 @@ export interface CategoryIconOption {
   icon: string
 }
 
-/** 分类图标与 uni-icons 映射（不引入图片图标） */
 export const CATEGORY_ICON_OPTIONS: CategoryIconOption[] = [
   { key: 'food', label: '食品', icon: 'shop-filled' },
   { key: 'kitchen', label: '厨房', icon: 'flag-filled' },
@@ -152,6 +223,7 @@ export const ACTIVITY_ACTION_TEXT: Record<string, string> = {
   UPDATE_CATEGORY: '编辑分类',
   DELETE_CATEGORY: '删除分类',
   CREATE_LOCATION: '新增位置',
+  APPLY_LOCATION_TEMPLATE: '套用空间模板',
   UPDATE_LOCATION: '编辑位置',
   DELETE_LOCATION: '删除位置',
   CREATE_FAMILY: '创建家庭',
@@ -190,6 +262,7 @@ export const NOTIFICATION_TYPE_META: Record<string, { icon: string; tone: string
   EXPIRY_SOON: { icon: 'calendar', tone: 'info' },
   EXPIRY_URGENT: { icon: 'calendar-filled', tone: 'danger' },
   EXPIRED: { icon: 'calendar-filled', tone: 'danger' },
+  REPLACE_DUE: { icon: 'loop', tone: 'warn' },
   MEMBER: { icon: 'staff-filled', tone: 'normal' },
   FAMILY: { icon: 'home-filled', tone: 'normal' },
   SUMMARY: { icon: 'list', tone: 'info' }

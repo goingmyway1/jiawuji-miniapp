@@ -18,6 +18,19 @@ onLaunch(async () => {
     uni.reLaunch({ url: `/pages/family-setup/index?inviteCode=${code}` })
     return
   }
+  const rawScene = launch.query?.scene
+  if (rawScene) {
+    const decoded = decodeURIComponent(String(rawScene))
+    const locMatch = decoded.match(/(?:^|&)loc=(\d+)/)
+    if (locMatch && !launch.path?.includes('pkg-location/detail')) {
+      const targetUrl = `/pkg-location/detail/index?id=${locMatch[1]}`
+      if (!user.token) {
+        uni.setStorageSync('post_login_redirect', targetUrl)
+        uni.reLaunch({ url: '/pages/login/index?from=guard' })
+        return
+      }
+    }
+  }
   // 游客可直接浏览首页，不再强制登录
   if (!user.token) {
     return
@@ -31,7 +44,6 @@ onLaunch(async () => {
     // 网络异常时保留登录态，由页面自行展示错误与重试
   }
 })
-
 </script>
 
 <style lang="scss">
@@ -40,6 +52,11 @@ page {
   color: $ink;
   font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
   font-size: 28rpx;
+  -webkit-font-smoothing: antialiased;
+}
+
+.num-tabular {
+  font-variant-numeric: tabular-nums;
 }
 
 .page {
@@ -49,6 +66,7 @@ page {
 
 .card {
   background: $card;
+  border: $border-card;
   border-radius: $radius-card;
   padding: 26rpx;
   box-shadow: $shadow-card;
@@ -88,7 +106,7 @@ page {
 }
 
 .btn {
-  height: 96rpx;
+  height: 92rpx;
   border-radius: $radius-pill;
   display: flex;
   align-items: center;
@@ -96,21 +114,28 @@ page {
   font-size: 30rpx;
   font-weight: 600;
   box-sizing: border-box;
+  transition: transform 0.12s ease, opacity 0.12s ease;
 }
 
 .btn:active {
-  opacity: 0.86;
+  opacity: 0.88;
+  transform: scale(0.985);
 }
 
 .btn-primary {
   background: $green;
-  color: #ffffff;
+  color: $card;
 }
 
 .btn-secondary {
   background: $card;
   border: 1.5px solid $green;
   color: $green-d;
+}
+
+.btn-subtle {
+  background: $surface-subtle;
+  color: $ink2;
 }
 
 .btn-danger {
@@ -146,12 +171,17 @@ page {
   height: 104rpx;
   border-radius: 50%;
   background: $green;
-  color: #ffffff;
+  color: $card;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 8rpx 24rpx rgba(33, 131, 87, 0.28);
+  box-shadow: $shadow-float;
   z-index: 20;
+  transition: transform 0.15s ease;
+}
+
+.fab:active {
+  transform: scale(0.93);
 }
 
 .form-item {

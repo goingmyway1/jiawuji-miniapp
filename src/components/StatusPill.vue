@@ -50,11 +50,11 @@ const tone = computed(() => {
 
 .warn {
   background: $amber-l;
-  color: #c9762a;
+  color: $amber;
 }
 
 .danger {
   background: $red-l;
-  color: #d04b4b;
+  color: $red;
 }
 </style>

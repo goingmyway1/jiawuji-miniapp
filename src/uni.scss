@@ -1,20 +1,41 @@
 /* 设计令牌：来自 references/design-system.md，页面与组件只引用变量，不散落色值 */
-$bg: #f1faf5;
-$card: #ffffff;
-$ink: #16241c;
-$ink2: #6b7f74;
-$ink3: #9aa9a1;
-$green: #2fa36b;
-$green-d: #218357;
-$green-l: #e8f6ef;
-$amber: #f2994a;
-$amber-l: #fdf1e5;
-$red: #ef5b5b;
-$red-l: #fdeceb;
-$blue: #5b8ff9;
-$purple: #8b6cef;
-$line: #edf2ee;
 
-$radius-card: 40rpx;
+/* 背景与容器表面 */
+$bg: #faf7f2;
+$surface-subtle: #f4efe6;
+$card: #ffffff;
+
+/* 文字墨色层级（微暖棕灰调） */
+$ink: #27241f;
+$ink2: #655e54;
+$ink3: #9c9488;
+
+/* 品牌主色：温润森绿 / 鼠尾草绿 */
+$green: #2f7d57;
+$green-d: #226042;
+$green-l: #e7f2ec;
+
+/* 预警与强调色：陶土橘 / 琥珀色 */
+$terra: #c8663e;
+$terra-l: #faece5;
+$amber: #d9822b;
+$amber-l: #fcf1e3;
+
+/* 危险与缺货色：柔和珊瑚红 */
+$red: #d9534f;
+$red-l: #fbeae9;
+
+/* 辅助语义色（收敛饱和度，融入日杂色盘） */
+$blue: #4a78a8;
+$blue-l: #ebf1f7;
+$purple: #7d669e;
+$purple-l: #f1edf7;
+
+/* 边框、圆角与阴影 */
+$line: #ede6da;
+$border-card: 1px solid rgba(39, 36, 31, 0.055);
+$radius-card: 36rpx;
+$radius-md: 22rpx;
 $radius-pill: 999rpx;
-$shadow-card: 0 4rpx 20rpx rgba(28, 74, 54, 0.05);
+$shadow-card: 0 6rpx 24rpx rgba(51, 43, 32, 0.045);
+$shadow-float: 0 12rpx 32rpx rgba(47, 125, 87, 0.24);

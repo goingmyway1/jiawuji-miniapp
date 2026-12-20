@@ -1,23 +1,34 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue'
 import { onPullDownRefresh, onReachBottom, onShow } from '@dcloudio/uni-app'
-import { listItems } from '@/api/item'
+import { listItems, recordUsage } from '@/api/item'
 import type { Category, ItemSort, ItemSummary } from '@/types/item'
 import type { FlatLocation } from '@/types/location'
-import { ITEM_SORT_OPTIONS, ITEM_STATUS_OPTIONS } from '@/utils/constants'
+import { ITEM_SORT_OPTIONS } from '@/utils/constants'
+import { quantityText } from '@/utils/format'
+import { idempotencyKey } from '@/utils/idempotency'
 import { loadFlatLocations } from '@/utils/locationTree'
+import { hapticLight, toastError } from '@/utils/ui'
 import { useCatalogStore } from '@/stores/catalog'
+import { useRestockStore } from '@/stores/restock'
 import { useUserStore } from '@/stores/user'
 import { ensureLogin } from '@/utils/authGuard'
 import { usePagination } from '@/composables/usePagination'
-import FilterChips from '@/components/FilterChips.vue'
+import { useUndo } from '@/composables/useUndo'
 import ItemCard from '@/components/ItemCard.vue'
+import CategoryIcon from '@/components/CategoryIcon.vue'
+import BottomSheet from '@/components/BottomSheet.vue'
+import UndoBar from '@/components/UndoBar.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import GuestGuide from '@/components/GuestGuide.vue'
 
+type QuickTab = 'ALL' | 'LOW' | 'OUT' | 'EXPIRY'
+
 const catalog = useCatalogStore()
+const restockStore = useRestockStore()
 const user = useUserStore()
+
 const keyword = ref('')
 const status = ref<'' | 'LOW' | 'OUT'>('')
 const categoryId = ref(0)
@@ -26,6 +37,9 @@ const includeArchived = ref(false)
 const sort = ref<ItemSort>('recent')
 const categories = ref<Category[]>([])
 const locations = ref<FlatLocation[]>([])
+const filterDrawerVisible = ref(false)
+const usingItemId = ref(0)
+
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 
 const pager = usePagination<ItemSummary>(
@@ -43,10 +57,30 @@ const pager = usePagination<ItemSummary>(
   20
 )
 
-const categoryOptions = computed(() => [
-  { id: 0, label: '全部分类' },
-  ...categories.value.map((item) => ({ id: item.id, label: item.name }))
-])
+const { state: undoState, show: showUndo, undo } = useUndo(() => {
+  restockStore.refreshPendingCount()
+  pager.refresh()
+})
+
+const quickTabs: { key: QuickTab; label: string }[] = [
+  { key: 'ALL', label: '全部' },
+  { key: 'LOW', label: '偏低' },
+  { key: 'OUT', label: '缺货' },
+  { key: 'EXPIRY', label: '临期优先' }
+]
+
+const activeQuickTab = computed<QuickTab>(() => {
+  if (status.value === 'LOW') {
+    return 'LOW'
+  }
+  if (status.value === 'OUT') {
+    return 'OUT'
+  }
+  if (sort.value === 'expiry') {
+    return 'EXPIRY'
+  }
+  return 'ALL'
+})
 
 const locationOptions = computed(() => [
   { id: 0, label: '全部位置', chipLabel: '全部位置' },
@@ -57,42 +91,66 @@ const locationOptions = computed(() => [
   }))
 ])
 
+const drawerFilterCount = computed(() => {
+  let count = 0
+  if (categoryId.value > 0) count += 1
+  if (locationId.value > 0) count += 1
+  if (includeArchived.value) count += 1
+  if (sort.value !== 'recent' && sort.value !== 'expiry') count += 1
+  return count
+})
+
+const activeFilterTags = computed(() => {
+  const tags: string[] = []
+  if (categoryId.value > 0) {
+    const cat = categories.value.find((c) => c.id === categoryId.value)
+    if (cat) tags.push(cat.name)
+  }
+  if (locationId.value > 0) {
+    const loc = locations.value.find((l) => l.id === locationId.value)
+    if (loc) tags.push(loc.name)
+  }
+  if (includeArchived.value) {
+    tags.push('含归档')
+  }
+  return tags
+})
+
 const hasFilter = computed(
   () =>
     !!keyword.value.trim() ||
     !!status.value ||
     categoryId.value > 0 ||
     locationId.value > 0 ||
-    includeArchived.value
+    includeArchived.value ||
+    sort.value === 'expiry'
 )
 
 async function init(): Promise<void> {
+  restockStore.syncTabBarBadge()
   if (!user.isLoggedIn) {
     return
   }
   try {
     categories.value = await catalog.loadCategories()
-  } catch (error) {
+  } catch {
     categories.value = []
   }
-  if (!locations.value.length) {
+  if (!locations.value.length || catalog.consumeLocationsDirty()) {
     try {
       locations.value = await loadFlatLocations()
-    } catch (error) {
+    } catch {
       locations.value = []
     }
   }
   const pending = uni.getStorageSync('items_pending_filter') as
-    | { status?: '' | 'LOW' | 'OUT'; sort?: ItemSort }
+    | { keyword?: string; status?: '' | 'LOW' | 'OUT'; sort?: ItemSort }
     | ''
   if (pending && typeof pending === 'object') {
     uni.removeStorageSync('items_pending_filter')
-    if (pending.status) {
-      status.value = pending.status
-    }
-    if (pending.sort) {
-      sort.value = pending.sort
-    }
+    keyword.value = pending.keyword ? String(pending.keyword) : ''
+    status.value = pending.status || ''
+    sort.value = pending.sort || 'recent'
     await pager.refresh()
     return
   }
@@ -105,7 +163,20 @@ async function init(): Promise<void> {
   }
 }
 
-function applyFilter(): void {
+function selectQuickTab(tab: QuickTab): void {
+  if (tab === 'ALL') {
+    status.value = ''
+    if (sort.value === 'expiry') {
+      sort.value = 'recent'
+    }
+  } else if (tab === 'LOW') {
+    status.value = 'LOW'
+  } else if (tab === 'OUT') {
+    status.value = 'OUT'
+  } else {
+    status.value = ''
+    sort.value = 'expiry'
+  }
   pager.refresh()
 }
 
@@ -116,37 +187,12 @@ function onKeywordInput(event: { detail: { value: string } }): void {
   }
   searchTimer = setTimeout(() => {
     pager.refresh()
-  }, 300)
+  }, 280)
 }
 
-function onStatusChange(value: string | number): void {
-  status.value = value as '' | 'LOW' | 'OUT'
-  applyFilter()
-}
-
-function onCategoryChange(event: { detail: { value: string | number } }): void {
-  const target = categoryOptions.value[Number(event.detail.value)]
-  categoryId.value = target ? target.id : 0
-  applyFilter()
-}
-
-function onLocationChange(event: { detail: { value: string | number } }): void {
-  const target = locationOptions.value[Number(event.detail.value)]
-  locationId.value = target ? target.id : 0
-  applyFilter()
-}
-
-function onSortChange(event: { detail: { value: string | number } }): void {
-  const target = ITEM_SORT_OPTIONS[Number(event.detail.value)]
-  if (target) {
-    sort.value = target.value
-    applyFilter()
-  }
-}
-
-function categoryIndex(): number {
-  const index = categoryOptions.value.findIndex((item) => item.id === categoryId.value)
-  return index >= 0 ? index : 0
+function clearKeyword(): void {
+  keyword.value = ''
+  pager.refresh()
 }
 
 function locationIndex(): number {
@@ -154,14 +200,22 @@ function locationIndex(): number {
   return index >= 0 ? index : 0
 }
 
-function sortIndex(): number {
-  const index = ITEM_SORT_OPTIONS.findIndex((item) => item.value === sort.value)
-  return index >= 0 ? index : 0
+function onLocationChange(event: { detail: { value: string | number } }): void {
+  const target = locationOptions.value[Number(event.detail.value)]
+  locationId.value = target ? target.id : 0
 }
 
-function toggleArchived(): void {
-  includeArchived.value = !includeArchived.value
-  applyFilter()
+function selectCategory(id: number): void {
+  categoryId.value = categoryId.value === id ? 0 : id
+}
+
+function selectSort(value: ItemSort): void {
+  sort.value = value
+}
+
+function applyDrawer(): void {
+  filterDrawerVisible.value = false
+  pager.refresh()
 }
 
 function clearFilters(): void {
@@ -171,7 +225,41 @@ function clearFilters(): void {
   locationId.value = 0
   includeArchived.value = false
   sort.value = 'recent'
-  applyFilter()
+  filterDrawerVisible.value = false
+  pager.refresh()
+}
+
+async function onQuickUse(item: ItemSummary): Promise<void> {
+  if (usingItemId.value === item.id) {
+    return
+  }
+  const step = Math.min(
+    Number(item.quantity),
+    Number(item.defaultUsageAmount && item.defaultUsageAmount > 0 ? item.defaultUsageAmount : 1)
+  )
+  if (step <= 0) {
+    return
+  }
+  hapticLight()
+  usingItemId.value = item.id
+  try {
+    const result = await recordUsage(item.id, { amount: step }, idempotencyKey())
+    const target = pager.list.value.find((entry) => entry.id === item.id)
+    if (target) {
+      target.quantity = result.quantity
+      target.stockState = result.stockState
+    }
+    restockStore.refreshPendingCount()
+    showUndo({
+      itemId: result.itemId,
+      logId: result.logId,
+      message: `已用 ${quantityText(step, item.unit)}「${item.name}」· 剩 ${quantityText(result.quantity, result.unit)}`
+    })
+  } catch (err) {
+    toastError(err, '记录使用失败')
+  } finally {
+    usingItemId.value = 0
+  }
 }
 
 function goDetail(id: number): void {
@@ -219,64 +307,160 @@ onUnmounted(() => {
       @login="goLogin"
     />
     <template v-else>
-    <view class="search-box">
-      <uni-icons type="search" size="18" color="#9aa9a1" />
-      <input
-        class="search-input"
-        :value="keyword"
-        placeholder="搜索物品名称、品牌、规格"
-        placeholder-class="form-placeholder"
-        @input="onKeywordInput"
-      />
-    </view>
-
-    <view class="status-row">
-      <filter-chips :options="ITEM_STATUS_OPTIONS" :model-value="status" @update:model-value="onStatusChange" />
-    </view>
-
-    <view class="filter-row">
-      <picker mode="selector" :range="categoryOptions.map((item) => item.label)" :value="categoryIndex()" @change="onCategoryChange">
-        <view class="filter-chip" :class="{ active: categoryId > 0 }">{{ categoryOptions[categoryIndex()].label }}</view>
-      </picker>
-      <picker mode="selector" :range="locationOptions.map((item) => item.label)" :value="locationIndex()" @change="onLocationChange">
-        <view class="filter-chip" :class="{ active: locationId > 0 }">{{ locationOptions[locationIndex()].chipLabel }}</view>
-      </picker>
-      <picker mode="selector" :range="ITEM_SORT_OPTIONS.map((item) => item.label)" :value="sortIndex()" @change="onSortChange">
-        <view class="filter-chip">{{ ITEM_SORT_OPTIONS[sortIndex()].label }}</view>
-      </picker>
-      <view class="filter-chip" :class="{ active: includeArchived }" @tap="toggleArchived">已归档</view>
-    </view>
-
-    <view v-if="pager.loading.value && pager.list.value.length === 0" class="loading-tip">加载中…</view>
-    <error-state
-      v-else-if="pager.error.value && pager.list.value.length === 0"
-      :message="pager.error.value"
-      @retry="pager.refresh()"
-    />
-    <empty-state
-      v-else-if="pager.inited.value && pager.list.value.length === 0"
-      :text="hasFilter ? '没有符合条件的物品，换个条件试试' : '还没有物品，先添加一个吧'"
-      :action-text="hasFilter ? '清空筛选' : '添加物品'"
-      @action="hasFilter ? clearFilters() : goCreate()"
-    />
-    <template v-else>
-      <view class="list">
-        <item-card v-for="item in pager.list.value" :key="item.id" :item="item" @select="goDetail(item.id)" />
+      <view class="search-box">
+        <uni-icons type="search" size="18" color="#9c9488" />
+        <input
+          class="search-input"
+          :value="keyword"
+          placeholder="搜索物品名称、品牌、规格"
+          placeholder-class="form-placeholder"
+          @input="onKeywordInput"
+        />
+        <view v-if="keyword" class="search-clear" @tap="clearKeyword">
+          <uni-icons type="clear" size="16" color="#9c9488" />
+        </view>
       </view>
-      <view v-if="pager.loading.value" class="loading-tip">加载中…</view>
-      <view v-else-if="!pager.hasMore.value && pager.list.value.length > 0" class="loading-tip">没有更多了</view>
-    </template>
+
+      <!-- 单行紧凑筛选工具栏 -->
+      <view class="toolbar">
+        <scroll-view scroll-x class="quick-tabs" :show-scrollbar="false">
+          <view class="quick-tabs-inner">
+            <view
+              v-for="tab in quickTabs"
+              :key="tab.key"
+              class="q-chip"
+              :class="{ active: activeQuickTab === tab.key }"
+              @tap="selectQuickTab(tab.key)"
+            >
+              {{ tab.label }}
+            </view>
+          </view>
+        </scroll-view>
+
+        <view
+          class="drawer-trigger"
+          :class="{ active: drawerFilterCount > 0 }"
+          @tap="filterDrawerVisible = true"
+        >
+          <uni-icons type="settings" size="15" :color="drawerFilterCount > 0 ? '#226042' : '#655e54'" />
+          <text class="trigger-label">筛选</text>
+          <text v-if="drawerFilterCount > 0" class="trigger-badge num-tabular">{{ drawerFilterCount }}</text>
+        </view>
+      </view>
+
+      <!-- 已选筛选摘要条 -->
+      <view v-if="activeFilterTags.length > 0" class="active-tags-bar">
+        <text v-for="(tag, idx) in activeFilterTags" :key="idx" class="active-tag">{{ tag }}</text>
+        <text class="reset-link" @tap="clearFilters">清空</text>
+      </view>
+
+      <view v-if="pager.loading.value && pager.list.value.length === 0" class="loading-tip">加载中…</view>
+      <error-state
+        v-else-if="pager.error.value && pager.list.value.length === 0"
+        :message="pager.error.value"
+        @retry="pager.refresh()"
+      />
+      <empty-state
+        v-else-if="pager.inited.value && pager.list.value.length === 0"
+        :text="hasFilter ? '没有符合条件的物品，换个筛选条件试试' : '还没有物品，随手记下第一件吧'"
+        :action-text="hasFilter ? '清空筛选' : '添加物品'"
+        @action="hasFilter ? clearFilters() : goCreate()"
+      />
+      <template v-else>
+        <view class="list">
+          <item-card
+            v-for="item in pager.list.value"
+            :key="item.id"
+            :item="item"
+            quick-use
+            @select="goDetail(item.id)"
+            @quick-use="onQuickUse"
+          />
+        </view>
+        <view v-if="pager.loading.value" class="loading-tip">加载中…</view>
+        <view v-else-if="!pager.hasMore.value && pager.list.value.length > 0" class="loading-tip">共 {{ pager.list.value.length }} 件物品</view>
+      </template>
     </template>
 
     <view v-if="user.isLoggedIn" class="fab" @tap="goCreate">
       <uni-icons type="plusempty" size="26" color="#ffffff" />
     </view>
+
+    <!-- 筛选与排序抽屉 -->
+    <bottom-sheet v-model:visible="filterDrawerVisible" title="筛选与排序">
+      <view class="drawer-body">
+        <text class="drawer-sec-title">按分类</text>
+        <view class="cat-grid">
+          <view
+            class="cat-cell"
+            :class="{ active: categoryId === 0 }"
+            @tap="categoryId = 0"
+          >
+            <text class="cat-all-text">全部</text>
+          </view>
+          <view
+            v-for="cat in categories"
+            :key="cat.id"
+            class="cat-cell"
+            :class="{ active: categoryId === cat.id }"
+            @tap="selectCategory(cat.id)"
+          >
+            <category-icon :icon-key="cat.iconKey" size="xs" />
+            <text class="cat-cell-name">{{ cat.name }}</text>
+          </view>
+        </view>
+
+        <text class="drawer-sec-title">存放位置</text>
+        <picker
+          mode="selector"
+          :range="locationOptions.map((item) => item.label)"
+          :value="locationIndex()"
+          @change="onLocationChange"
+        >
+          <view class="loc-select-box">
+            <text class="loc-select-text">{{ locationOptions[locationIndex()]?.label || '全部位置' }}</text>
+            <uni-icons type="down" size="14" color="#9c9488" />
+          </view>
+        </picker>
+
+        <text class="drawer-sec-title">排序方式</text>
+        <view class="sort-pills">
+          <view
+            v-for="opt in ITEM_SORT_OPTIONS"
+            :key="opt.value"
+            class="sort-pill"
+            :class="{ active: sort === opt.value }"
+            @tap="selectSort(opt.value)"
+          >
+            {{ opt.label }}
+          </view>
+        </view>
+
+        <view class="archive-row">
+          <text class="archive-label">包含已归档物品</text>
+          <switch
+            :checked="includeArchived"
+            color="#2f7d57"
+            @change="includeArchived = $event.detail.value"
+          />
+        </view>
+      </view>
+      <template #footer>
+        <view class="drawer-actions">
+          <view class="btn btn-subtle drawer-reset" @tap="clearFilters">重置</view>
+          <view class="btn btn-primary drawer-confirm" @tap="applyDrawer">查看结果</view>
+        </view>
+      </template>
+    </bottom-sheet>
+
+    <undo-bar :visible="undoState.visible" :message="undoState.message" @undo="undo" />
   </view>
 </template>
 
 <style scoped lang="scss">
 .items-page {
-  padding-top: 24rpx;
+  padding-top: 20rpx;
+  padding-bottom: 160rpx;
 }
 
 .search-box {
@@ -284,8 +468,9 @@ onUnmounted(() => {
   align-items: center;
   height: 84rpx;
   background: $card;
+  border: $border-card;
   border-radius: $radius-pill;
-  padding: 0 28rpx;
+  padding: 0 24rpx;
   box-shadow: $shadow-card;
 }
 
@@ -296,47 +481,238 @@ onUnmounted(() => {
   color: $ink;
 }
 
-.status-row {
-  margin-top: 20rpx;
+.search-clear {
+  padding: 10rpx;
 }
 
-.filter-row {
+.toolbar {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  margin: 8rpx 0 16rpx;
+  margin-top: 18rpx;
+  margin-bottom: 14rpx;
 }
 
-.filter-chip {
+.quick-tabs {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.quick-tabs-inner {
+  display: inline-flex;
+  align-items: center;
+}
+
+.q-chip {
   height: 60rpx;
   line-height: 60rpx;
-  padding: 0 22rpx;
-  background: $card;
-  border-radius: $radius-pill;
-  font-size: 22rpx;
-  color: $ink2;
+  padding: 0 24rpx;
   margin-right: 12rpx;
-  margin-top: 12rpx;
-  max-width: 260rpx;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  border-radius: $radius-pill;
+  background: $card;
+  border: $border-card;
+  font-size: 23rpx;
+  color: $ink2;
+  flex-shrink: 0;
 }
 
-.filter-chip.active {
+.q-chip.active {
+  background: $green;
+  border-color: $green;
+  color: $card;
+  font-weight: 600;
+}
+
+.drawer-trigger {
+  display: inline-flex;
+  align-items: center;
+  height: 60rpx;
+  padding: 0 22rpx;
+  margin-left: 12rpx;
+  border-radius: $radius-pill;
+  background: $card;
+  border: $border-card;
+  flex-shrink: 0;
+}
+
+.drawer-trigger.active {
   background: $green-l;
+  border-color: $green;
+}
+
+.trigger-label {
+  margin-left: 6rpx;
+  font-size: 23rpx;
+  color: $ink2;
+}
+
+.drawer-trigger.active .trigger-label {
   color: $green-d;
   font-weight: 600;
 }
 
+.trigger-badge {
+  margin-left: 6rpx;
+  min-width: 28rpx;
+  height: 28rpx;
+  line-height: 28rpx;
+  padding: 0 6rpx;
+  border-radius: 14rpx;
+  background: $green;
+  color: $card;
+  font-size: 18rpx;
+  text-align: center;
+}
+
+.active-tags-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  margin-bottom: 14rpx;
+}
+
+.active-tag {
+  font-size: 21rpx;
+  padding: 4rpx 16rpx;
+  border-radius: $radius-pill;
+  background: $surface-subtle;
+  color: $ink2;
+}
+
+.reset-link {
+  font-size: 22rpx;
+  color: $green-d;
+  margin-left: 8rpx;
+}
+
 .list {
-  margin-top: 8rpx;
+  margin-top: 6rpx;
 }
 
 .loading-tip {
   text-align: center;
   font-size: 24rpx;
   color: $ink3;
-  padding: 24rpx 0 40rpx;
+  padding: 28rpx 0 40rpx;
+}
+
+.drawer-body {
+  padding-bottom: 16rpx;
+}
+
+.drawer-sec-title {
+  display: block;
+  font-size: 26rpx;
+  font-weight: 600;
+  color: $ink;
+  margin: 22rpx 0 14rpx;
+}
+
+.cat-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14rpx;
+}
+
+.cat-cell {
+  display: inline-flex;
+  align-items: center;
+  height: 64rpx;
+  padding: 0 20rpx;
+  border-radius: 18rpx;
+  background: $surface-subtle;
+  border: 1.5px solid transparent;
+}
+
+.cat-cell.active {
+  background: $green-l;
+  border-color: $green;
+}
+
+.cat-all-text {
+  font-size: 24rpx;
+  color: $ink2;
+}
+
+.cat-cell.active .cat-all-text,
+.cat-cell.active .cat-cell-name {
+  color: $green-d;
+  font-weight: 600;
+}
+
+.cat-cell-name {
+  margin-left: 10rpx;
+  font-size: 24rpx;
+  color: $ink;
+}
+
+.loc-select-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 80rpx;
+  padding: 0 24rpx;
+  border-radius: $radius-md;
+  background: $surface-subtle;
+}
+
+.loc-select-text {
+  font-size: 26rpx;
+  color: $ink;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sort-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14rpx;
+}
+
+.sort-pill {
+  height: 64rpx;
+  line-height: 64rpx;
+  padding: 0 24rpx;
+  border-radius: $radius-pill;
+  background: $surface-subtle;
+  font-size: 24rpx;
+  color: $ink2;
+  border: 1.5px solid transparent;
+}
+
+.sort-pill.active {
+  background: $green-l;
+  border-color: $green;
+  color: $green-d;
+  font-weight: 600;
+}
+
+.archive-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 28rpx;
+  padding-top: 20rpx;
+  border-top: 1px solid $line;
+}
+
+.archive-label {
+  font-size: 26rpx;
+  color: $ink;
+}
+
+.drawer-actions {
+  display: flex;
+  gap: 16rpx;
+}
+
+.drawer-reset {
+  flex: 1;
+}
+
+.drawer-confirm {
+  flex: 2;
 }
 </style>

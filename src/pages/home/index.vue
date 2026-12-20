@@ -8,15 +8,17 @@ import { useUserStore } from '@/stores/user'
 import { useCatalogStore } from '@/stores/catalog'
 import { useRestockStore } from '@/stores/restock'
 import { loadFlatLocations } from '@/utils/locationTree'
-import { daysUntil, formatRelative, quantityText } from '@/utils/format'
+import { computeEffectiveExpiryDate, daysUntil, formatRelative, quantityText } from '@/utils/format'
 import { ACTIVITY_ACTION_TEXT, ACTIVITY_GROUP_TEXT, familyIcon } from '@/utils/constants'
 import { features } from '@/utils/features'
 import { errorMessage, getWindowMetrics } from '@/utils/ui'
 import { ensureLogin } from '@/utils/authGuard'
 import { useUndo } from '@/composables/useUndo'
 import type { CommandResult, ItemSummary } from '@/types/item'
+import type { FlatLocation } from '@/types/location'
 import type { ActivityItem } from '@/types/activity'
 import ErrorState from '@/components/ErrorState.vue'
+import LocationIcon from '@/components/LocationIcon.vue'
 import UseSheet from '@/components/sheets/UseSheet.vue'
 import InboundSheet from '@/components/sheets/InboundSheet.vue'
 import RestockAddSheet from '@/components/sheets/RestockAddSheet.vue'
@@ -39,7 +41,7 @@ interface MenuRect {
   left?: number
 }
 
-// 小程序端右上角有胶囊按钮，导航栏需避让，否则通知按钮会被遮挡
+// 小程序端右上角有胶囊按钮，导航栏需避让
 const menuRect: MenuRect = uni.getMenuButtonBoundingClientRect?.() || {}
 const hasMenuButton = (menuRect.width || 0) > 0 && (menuRect.left || 0) > 0
 const navPaddingRight = hasMenuButton ? `${systemInfo.windowWidth - (menuRect.left as number) + 8}px` : ''
@@ -47,28 +49,56 @@ const navInnerPaddingTop = hasMenuButton ? `${Math.max((menuRect.top || 0) - sta
 const bellMarginTop = hasMenuButton
   ? `${Math.max(((menuRect.height || 0) - (72 * systemInfo.windowWidth) / 750) / 2, 0)}px`
   : ''
+
 const pageError = ref('')
+const searchQuery = ref('')
+const flatLocations = ref<FlatLocation[]>([])
 const itemTotal = ref(0)
 const categoryCount = ref(0)
 const locationCount = ref(0)
 const locationLimited = ref(false)
 const lowCount = ref(0)
 const outCount = ref(0)
-const alertNames = ref<string[]>([])
+const alertPreview = ref<{ name: string; tag: string }[]>([])
 const expiringCount = ref(0)
-const expiringNames = ref<string[]>([])
+const expiringPreview = ref<{ name: string; tag: string }[]>([])
 const useVisible = ref(false)
 const inboundVisible = ref(false)
 const restockVisible = ref(false)
 const unreadCount = ref(0)
 const activities = ref<ActivityItem[]>([])
+
 const alertTotal = computed(() => lowCount.value + outCount.value)
+const allCalm = computed(() => itemTotal.value > 0 && alertTotal.value === 0 && expiringCount.value === 0)
 const greeting = computed(() =>
   user.isLoggedIn ? `你好，${user.user?.nickname || '朋友'}` : '你好，朋友'
 )
+
+const matchedLocations = computed<FlatLocation[]>(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  if (!q) {
+    return []
+  }
+  return flatLocations.value
+    .filter(
+      (loc) =>
+        loc.name.toLowerCase().includes(q) ||
+        loc.fullPath.toLowerCase().includes(q) ||
+        (loc.description && loc.description.toLowerCase().includes(q))
+    )
+    .slice(0, 4)
+})
+
 let refreshing = false
 
-async function loadExpiring(): Promise<{ count: number; names: string[] }> {
+function itemEffectiveDays(item: ItemSummary): number | null {
+  const target =
+    item.effectiveExpiryDate ||
+    computeEffectiveExpiryDate(item.expiryDate, item.openedDate, item.openedShelfDays).effectiveDate
+  return daysUntil(target)
+}
+
+async function loadExpiring(): Promise<{ count: number; preview: { name: string; tag: string }[] }> {
   const items: ItemSummary[] = []
   let page = 1
   let total = 0
@@ -79,20 +109,25 @@ async function loadExpiring(): Promise<{ count: number; names: string[] }> {
     page += 1
   } while (items.length < total && page <= 3)
   const expiring = items
-    .filter((item) => {
-      const days = daysUntil(item.expiryDate)
-      return days !== null && days <= 30
-    })
-    .sort((a, b) => (daysUntil(a.expiryDate) || 0) - (daysUntil(b.expiryDate) || 0))
-  return { count: expiring.length, names: expiring.slice(0, 2).map((item) => item.name) }
+    .map((item) => ({ item, days: itemEffectiveDays(item) }))
+    .filter((entry): entry is { item: ItemSummary; days: number } => entry.days !== null && entry.days <= 30)
+    .sort((a, b) => a.days - b.days)
+  const preview = expiring.slice(0, 2).map(({ item, days }) => ({
+    name: item.name,
+    tag: days < 0 ? '已过期' : days === 0 ? '今天到期' : `剩${days}天`
+  }))
+  return { count: expiring.length, preview }
 }
 
 async function refresh(): Promise<void> {
+  restockStore.syncTabBarBadge()
   if (refreshing) {
     return
   }
   refreshing = true
-  loading.value = true
+  if (itemTotal.value === 0) {
+    loading.value = true
+  }
   pageError.value = ''
   try {
     if (!user.isLoggedIn) {
@@ -103,10 +138,11 @@ async function refresh(): Promise<void> {
       lowCount.value = 0
       outCount.value = 0
       expiringCount.value = 0
-      alertNames.value = []
-      expiringNames.value = []
+      alertPreview.value = []
+      expiringPreview.value = []
       unreadCount.value = 0
       activities.value = []
+      flatLocations.value = []
       return
     }
     user.loadProfile().catch(() => undefined)
@@ -121,7 +157,7 @@ async function refresh(): Promise<void> {
       loadFlatLocations(),
       listItems({ status: 'LOW', page: 1, size: 1 }),
       listItems({ status: 'OUT', page: 1, size: 1 }),
-      listItems({ sort: 'low', page: 1, size: 2 }),
+      listItems({ sort: 'low', page: 1, size: 3 }),
       loadExpiring(),
       getUnreadCount(),
       listActivities({ page: 1, size: 5 })
@@ -137,6 +173,7 @@ async function refresh(): Promise<void> {
     }
     const locationResult = results[2]
     if (locationResult.status === 'fulfilled') {
+      flatLocations.value = locationResult.value
       locationCount.value = locationResult.value.length
       locationLimited.value = locationResult.value.length >= 200
     }
@@ -145,11 +182,21 @@ async function refresh(): Promise<void> {
     lowCount.value = lowResult.status === 'fulfilled' ? lowResult.value.total : 0
     outCount.value = outResult.status === 'fulfilled' ? outResult.value.total : 0
     const namesResult = results[5]
-    alertNames.value = namesResult.status === 'fulfilled' ? namesResult.value.list.map((item) => item.name) : []
+    if (namesResult.status === 'fulfilled') {
+      alertPreview.value = namesResult.value.list
+        .filter((it) => it.stockState === 'LOW' || it.stockState === 'OUT')
+        .slice(0, 2)
+        .map((it) => ({
+          name: it.name,
+          tag: it.stockState === 'OUT' ? '缺货' : `剩${quantityText(it.quantity, it.unit)}`
+        }))
+    } else {
+      alertPreview.value = []
+    }
     const expiringResult = results[6]
     if (expiringResult.status === 'fulfilled') {
       expiringCount.value = expiringResult.value.count
-      expiringNames.value = expiringResult.value.names
+      expiringPreview.value = expiringResult.value.preview
     }
     const unreadResult = results[7]
     unreadCount.value = unreadResult.status === 'fulfilled' ? unreadResult.value : 0
@@ -162,6 +209,48 @@ async function refresh(): Promise<void> {
     loading.value = false
     refreshing = false
   }
+}
+
+function submitGlobalSearch(): void {
+  const kw = searchQuery.value.trim()
+  if (!kw) {
+    uni.switchTab({ url: '/pages/items/index' })
+    return
+  }
+  searchQuery.value = ''
+  uni.setStorageSync('items_pending_filter', { keyword: kw })
+  uni.switchTab({ url: '/pages/items/index' })
+}
+
+function clearSearch(): void {
+  searchQuery.value = ''
+}
+
+function goLocationDetail(id: number): void {
+  searchQuery.value = ''
+  uni.navigateTo({ url: `/pkg-location/detail/index?id=${id}` })
+}
+
+function goItemsTab(): void {
+  uni.switchTab({ url: '/pages/items/index' })
+}
+
+function goLocationsTab(): void {
+  uni.switchTab({ url: '/pages/locations/index' })
+}
+
+function goCategories(): void {
+  if (!ensureLogin()) {
+    return
+  }
+  uni.navigateTo({ url: '/pkg-category/manage/index' })
+}
+
+function goChecklists(): void {
+  if (!ensureLogin()) {
+    return
+  }
+  uni.navigateTo({ url: '/pkg-family/checklists/index' })
 }
 
 function goFamily(): void {
@@ -274,28 +363,37 @@ onShow(refresh)
   <view class="home">
     <view class="bg-hero">
       <image class="bg-hero-img" src="/static/bg/home-bg.jpg" mode="widthFix" />
+      <view class="bg-hero-warm" />
       <view class="bg-hero-fade" />
     </view>
+
     <view class="nav" :style="{ paddingTop: `${statusBarHeight}px`, paddingRight: navPaddingRight }">
       <view class="nav-inner" :style="{ paddingTop: navInnerPaddingTop }">
         <view class="brand-block">
           <view class="brand-text">
             <text class="brand">{{ greeting }}</text>
-            <text class="slogan">家里有什么，一查便知</text>
+            <text class="slogan">东西在哪，一搜就知道</text>
           </view>
         </view>
-        <view v-if="user.isLoggedIn" class="bell" :class="{ capsule: hasMenuButton }" :style="{ marginTop: bellMarginTop }" @tap="goMessage">
-          <uni-icons type="notification-filled" size="22" color="#218357" />
-          <view v-if="unreadCount > 0" class="bell-badge">{{ unreadCount > 99 ? '99+' : unreadCount }}</view>
+        <view
+          v-if="user.isLoggedIn"
+          class="bell"
+          :class="{ capsule: hasMenuButton }"
+          :style="{ marginTop: bellMarginTop }"
+          @tap="goMessage"
+        >
+          <uni-icons type="notification-filled" size="21" color="#226042" />
+          <view v-if="unreadCount > 0" class="bell-badge num-tabular">{{ unreadCount > 99 ? '99+' : unreadCount }}</view>
         </view>
       </view>
       <view v-if="user.isLoggedIn" class="family-chip" @tap="goFamily">
-        <uni-icons :type="familyIcon(user.family?.iconKey || 'house')" size="16" color="#218357" />
+        <uni-icons :type="familyIcon(user.family?.iconKey || 'house')" size="15" color="#226042" />
         <text class="family-name">{{ user.family?.name || '我的家' }}</text>
+        <uni-icons type="right" size="12" color="#9c9488" />
       </view>
     </view>
 
-    <view class="page">
+    <view class="page home-body">
       <view v-if="loading" class="card skeleton-card">
         <view class="skeleton-line wide" />
         <view class="skeleton-line" />
@@ -305,114 +403,188 @@ onShow(refresh)
       <template v-else>
         <guest-home v-if="!user.isLoggedIn" @login="goLogin" />
         <template v-else>
-        <view class="overview card">
-          <view class="stat">
-            <text class="stat-num">{{ itemTotal }}</text>
-            <text class="stat-label">物品种类</text>
-          </view>
-          <view class="stat">
-            <text class="stat-num">{{ categoryCount }}</text>
-            <text class="stat-label">分类</text>
-          </view>
-          <view class="stat">
-            <text class="stat-num">{{ locationLimited ? `${locationCount}+` : locationCount }}</text>
-            <text class="stat-label">位置</text>
-          </view>
-        </view>
-
-        <view class="alert-grid">
-          <view
-            class="alert-card card"
-            :class="{ clickable: alertTotal > 0 }"
-            @tap="alertTotal > 0 && goItemsWithStatus(outCount > 0 ? 'OUT' : 'LOW')"
-          >
-            <view class="alert-head">
-              <view class="alert-icon warn">
-                <uni-icons type="sound" size="18" color="#c9762a" />
+          <!-- 全局胶囊搜索框 -->
+          <view class="global-search-wrap">
+            <view class="global-search">
+              <uni-icons type="search" size="18" color="#9c9488" />
+              <input
+                v-model="searchQuery"
+                class="global-search-input"
+                confirm-type="search"
+                placeholder="搜物品或位置，如「保鲜膜」「吊柜」"
+                placeholder-class="form-placeholder"
+                @confirm="submitGlobalSearch"
+              />
+              <view v-if="searchQuery" class="search-clear" @tap="clearSearch">
+                <uni-icons type="clear" size="16" color="#9c9488" />
               </view>
-              <text class="alert-title">库存预警</text>
-              <uni-icons v-if="alertTotal > 0" type="right" size="14" color="#9aa9a1" />
+              <view class="search-go" @tap="submitGlobalSearch">找物</view>
             </view>
-            <view class="alert-body">
-              <text class="alert-count" :class="{ zero: alertTotal === 0 }">{{ alertTotal }}</text>
-              <text class="alert-unit">项</text>
-            </view>
-            <text class="alert-names" :class="{ calm: alertTotal === 0 }">
-              {{ alertTotal > 0 ? (alertNames.join('、') || '查看需要补充的物品') : '库存充足，状态良好' }}
-            </text>
-          </view>
-          <view
-            class="alert-card card"
-            :class="{ clickable: expiringCount > 0 }"
-            @tap="expiringCount > 0 && goExpiringItems()"
-          >
-            <view class="alert-head">
-              <view class="alert-icon info">
-                <uni-icons type="calendar" size="18" color="#8b6cef" />
+
+            <!-- 实时位置与物品检索建议面板 -->
+            <view v-if="searchQuery.trim()" class="search-suggest card">
+              <view class="suggest-item primary" @tap="submitGlobalSearch">
+                <uni-icons type="search" size="16" color="#2f7d57" />
+                <text class="suggest-main">在全部物品中搜索「{{ searchQuery.trim() }}」</text>
+                <uni-icons type="right" size="13" color="#9c9488" />
               </view>
-              <text class="alert-title">临期提醒</text>
-              <uni-icons v-if="expiringCount > 0" type="right" size="14" color="#9aa9a1" />
+              <template v-if="matchedLocations.length > 0">
+                <text class="suggest-group-label">匹配的收纳位置</text>
+                <view
+                  v-for="loc in matchedLocations"
+                  :key="loc.id"
+                  class="suggest-item"
+                  @tap="goLocationDetail(loc.id)"
+                >
+                  <location-icon :type="loc.type" size="sm" />
+                  <view class="suggest-loc-copy">
+                    <text class="suggest-loc-path">{{ loc.fullPath }}</text>
+                    <text class="suggest-loc-sub num-tabular">{{ loc.itemCount }} 件物品</text>
+                  </view>
+                  <uni-icons type="right" size="13" color="#9c9488" />
+                </view>
+              </template>
             </view>
-            <view class="alert-body">
-              <text class="alert-count purple" :class="{ zero: expiringCount === 0 }">{{ expiringCount }}</text>
-              <text class="alert-unit">项</text>
+          </view>
+
+          <!-- 家庭资产概览 -->
+          <view class="overview card">
+            <view class="stat" @tap="goItemsTab">
+              <text class="stat-num num-tabular">{{ itemTotal }}</text>
+              <text class="stat-label">物品种类</text>
             </view>
-            <text class="alert-names" :class="{ calm: expiringCount === 0 }">
-              {{ expiringCount > 0 ? (expiringNames.join('、') || '查看即将过期的物品') : '30 天内没有到期物品' }}
-            </text>
-          </view>
-        </view>
-
-        <text class="section-title">快捷操作</text>
-        <view class="quick-grid card">
-          <view class="quick-item" @tap="goCreateItem">
-            <view class="quick-icon add"><uni-icons type="plus-filled" size="22" color="#218357" /></view>
-            <text class="quick-text">添加物品</text>
-          </view>
-          <view class="quick-item" @tap="openUse">
-            <view class="quick-icon use"><uni-icons type="minus-filled" size="22" color="#c9762a" /></view>
-            <text class="quick-text">记录使用</text>
-          </view>
-          <view class="quick-item" @tap="openInbound">
-            <view class="quick-icon inbound"><uni-icons type="download" size="22" color="#5b8ff9" /></view>
-            <text class="quick-text">入库</text>
-          </view>
-          <view class="quick-item" @tap="openRestock">
-            <view class="quick-icon restock"><uni-icons type="cart-filled" size="22" color="#8b6cef" /></view>
-            <text class="quick-text">加补货</text>
-          </view>
-        </view>
-
-        <view v-if="itemTotal === 0" class="onboard card">
-          <view class="onboard-head">
-            <view class="onboard-icon">
-              <uni-icons type="home-filled" size="22" color="#218357" />
+            <view class="stat" @tap="goCategories">
+              <text class="stat-num num-tabular">{{ categoryCount }}</text>
+              <text class="stat-label">分类</text>
             </view>
-            <text class="onboard-title">开始整理你的家</text>
+            <view class="stat" @tap="goLocationsTab">
+              <text class="stat-num num-tabular">{{ locationLimited ? `${locationCount}+` : locationCount }}</text>
+              <text class="stat-label">收纳空间</text>
+            </view>
           </view>
-          <text class="onboard-desc">添加第一件物品，或先建好房间与收纳位置，库存预警、临期提醒和补货都会自动生效。</text>
-          <view class="onboard-actions">
-            <view class="btn btn-primary onboard-btn" @tap="goCreateItem">添加第一件物品</view>
-            <view class="btn btn-secondary onboard-btn" @tap="goCreateLocation">创建位置</view>
-          </view>
-        </view>
 
-        <view v-if="features.homeActivity" class="card activity">
-          <view class="activity-head">
-            <text class="section-title-inner">最近动态</text>
-            <text class="activity-all" @tap="goHistory">查看全部</text>
+          <!-- 治愈态横幅（全部充足且无临期时提示） -->
+          <view v-if="allCalm" class="calm-banner card">
+            <view class="calm-dot" />
+            <text class="calm-text">家里井井有条 · 库存充足，30 天内没有临期物品</text>
           </view>
-          <view
-            v-for="row in activities"
-            :key="`${row.source}-${row.id}`"
-            class="activity-row"
-            @tap="openActivity(row)"
-          >
-            <text class="activity-title">{{ activityTitle(row) }}</text>
-            <text class="activity-time">{{ formatRelative(row.createdAt) }}</text>
+
+          <!-- Bento 双列预警卡 -->
+          <view class="alert-grid">
+            <view
+              class="alert-card card"
+              :class="{ clickable: alertTotal > 0, 'tone-warn': alertTotal > 0 }"
+              @tap="alertTotal > 0 && goItemsWithStatus(outCount > 0 ? 'OUT' : 'LOW')"
+            >
+              <view class="alert-head">
+                <view class="alert-icon warn">
+                  <uni-icons type="sound" size="17" color="#d9822b" />
+                </view>
+                <text class="alert-title">库存预警</text>
+                <uni-icons v-if="alertTotal > 0" type="right" size="13" color="#9c9488" />
+              </view>
+              <view class="alert-body">
+                <text class="alert-count num-tabular" :class="{ zero: alertTotal === 0 }">{{ alertTotal }}</text>
+                <text class="alert-unit">项</text>
+              </view>
+              <view v-if="alertPreview.length > 0" class="alert-pills">
+                <view v-for="(entry, idx) in alertPreview" :key="idx" class="alert-pill warn">
+                  <text class="pill-name">{{ entry.name }}</text>
+                  <text class="pill-tag">{{ entry.tag }}</text>
+                </view>
+              </view>
+              <text v-else class="alert-empty">库存都在安全线以上</text>
+            </view>
+
+            <view
+              class="alert-card card"
+              :class="{ clickable: expiringCount > 0, 'tone-terra': expiringCount > 0 }"
+              @tap="expiringCount > 0 && goExpiringItems()"
+            >
+              <view class="alert-head">
+                <view class="alert-icon terra">
+                  <uni-icons type="calendar" size="17" color="#c8663e" />
+                </view>
+                <text class="alert-title">临期提醒</text>
+                <uni-icons v-if="expiringCount > 0" type="right" size="13" color="#9c9488" />
+              </view>
+              <view class="alert-body">
+                <text class="alert-count terra num-tabular" :class="{ zero: expiringCount === 0 }">{{ expiringCount }}</text>
+                <text class="alert-unit">项</text>
+              </view>
+              <view v-if="expiringPreview.length > 0" class="alert-pills">
+                <view v-for="(entry, idx) in expiringPreview" :key="idx" class="alert-pill terra">
+                  <text class="pill-name">{{ entry.name }}</text>
+                  <text class="pill-tag">{{ entry.tag }}</text>
+                </view>
+              </view>
+              <text v-else class="alert-empty">近期无到期或开封超期</text>
+            </view>
           </view>
-          <text v-if="activities.length === 0" class="activity-empty">还没有操作记录</text>
-        </view>
+
+          <!-- 快捷操作 -->
+          <text class="section-title">随手记一笔</text>
+          <view class="quick-grid card">
+            <view class="quick-item" @tap="goCreateItem">
+              <view class="quick-icon add"><uni-icons type="plus-filled" size="22" color="#2f7d57" /></view>
+              <text class="quick-text">添加物品</text>
+            </view>
+            <view class="quick-item" @tap="openUse">
+              <view class="quick-icon use"><uni-icons type="minus-filled" size="22" color="#d9822b" /></view>
+              <text class="quick-text">记录使用</text>
+            </view>
+            <view class="quick-item" @tap="openInbound">
+              <view class="quick-icon inbound"><uni-icons type="download" size="22" color="#4a78a8" /></view>
+              <text class="quick-text">买回入库</text>
+            </view>
+            <view class="quick-item" @tap="openRestock">
+              <view class="quick-icon restock"><uni-icons type="cart-filled" size="22" color="#c8663e" /></view>
+              <text class="quick-text">加待买</text>
+            </view>
+          </view>
+
+          <!-- 新手引导卡 -->
+          <view v-if="itemTotal === 0" class="onboard card">
+            <view class="onboard-head">
+              <view class="onboard-icon">
+                <uni-icons type="home-filled" size="22" color="#226042" />
+              </view>
+              <text class="onboard-title">开始安顿你的小家</text>
+            </view>
+            <text class="onboard-desc">可以先按户型模板一键建好房间与柜子，也可以直接添加手边的第一件物品。</text>
+            <view class="onboard-actions">
+              <view class="btn btn-primary onboard-btn" @tap="goCreateItem">添加第一件物品</view>
+              <view class="btn btn-secondary onboard-btn" @tap="goLocationsTab">套用空间模板</view>
+            </view>
+          </view>
+
+          <!-- 家庭常备清单自检卡片 -->
+          <view class="checklist-entry card" @tap="goChecklists">
+            <view class="checklist-badge">实用工具</view>
+            <view class="checklist-main">
+              <text class="checklist-title">家庭常备清单自检</text>
+              <text class="checklist-sub">小药箱 · 应急防灾 · 开荒清洁，缺什么一键加待买</text>
+            </view>
+            <uni-icons type="right" size="15" color="#9c9488" />
+          </view>
+
+          <!-- 最近动态 -->
+          <view v-if="features.homeActivity" class="card activity">
+            <view class="activity-head">
+              <text class="section-title-inner">家庭动态</text>
+              <text class="activity-all" @tap="goHistory">全部记录</text>
+            </view>
+            <view
+              v-for="row in activities"
+              :key="`${row.source}-${row.id}`"
+              class="activity-row"
+              @tap="openActivity(row)"
+            >
+              <text class="activity-title">{{ activityTitle(row) }}</text>
+              <text class="activity-time">{{ formatRelative(row.createdAt) }}</text>
+            </view>
+            <text v-if="activities.length === 0" class="activity-empty">还没有操作记录</text>
+          </view>
         </template>
       </template>
     </view>
@@ -436,7 +608,7 @@ onShow(refresh)
   top: 0;
   left: 0;
   width: 100%;
-  height: 620rpx;
+  height: 560rpx;
   overflow: hidden;
   pointer-events: none;
   z-index: 0;
@@ -445,6 +617,13 @@ onShow(refresh)
 .bg-hero-img {
   display: block;
   width: 100%;
+  opacity: 0.72;
+}
+
+.bg-hero-warm {
+  position: absolute;
+  inset: 0;
+  background: rgba(250, 247, 242, 0.36);
 }
 
 .bg-hero-fade {
@@ -452,22 +631,22 @@ onShow(refresh)
   left: 0;
   right: 0;
   bottom: 0;
-  height: 200rpx;
-  background: linear-gradient(180deg, rgba(241, 250, 245, 0), #f1faf5 92%);
+  height: 240rpx;
+  background: linear-gradient(180deg, rgba(250, 247, 242, 0) 0%, $bg 90%);
 }
 
 .nav {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   padding-left: 32rpx;
   padding-right: 32rpx;
-  padding-bottom: 16rpx;
+  padding-bottom: 12rpx;
 }
 
-.page {
+.home-body {
   position: relative;
-  z-index: 1;
-  padding-top: 110rpx;
+  z-index: 2;
+  padding-top: 20rpx;
 }
 
 .nav-inner {
@@ -494,7 +673,7 @@ onShow(refresh)
 }
 
 .brand {
-  font-size: 34rpx;
+  font-size: 36rpx;
   font-weight: 700;
   color: $ink;
   overflow: hidden;
@@ -504,20 +683,32 @@ onShow(refresh)
 
 .slogan {
   margin-top: 4rpx;
-  font-size: 22rpx;
+  font-size: 23rpx;
   color: $ink2;
 }
 
 .family-chip {
   display: inline-flex;
   align-items: center;
-  height: 64rpx;
+  height: 60rpx;
   margin-top: 18rpx;
   padding: 0 20rpx;
   background: $card;
+  border: $border-card;
   border-radius: $radius-pill;
   box-shadow: $shadow-card;
-  max-width: 300rpx;
+  max-width: 340rpx;
+}
+
+.family-name {
+  margin: 0 8rpx;
+  font-size: 24rpx;
+  font-weight: 600;
+  color: $green-d;
+  max-width: 230rpx;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .bell {
@@ -526,6 +717,7 @@ onShow(refresh)
   height: 72rpx;
   border-radius: 50%;
   background: $card;
+  border: $border-card;
   box-shadow: $shadow-card;
   display: flex;
   align-items: center;
@@ -544,26 +736,108 @@ onShow(refresh)
   height: 30rpx;
   padding: 0 6rpx;
   border-radius: 15rpx;
-  background: $red;
-  color: #fff;
+  background: $terra;
+  color: $card;
   font-size: 18rpx;
   line-height: 30rpx;
   text-align: center;
 }
 
-.family-name {
-  margin-left: 8rpx;
+.global-search-wrap {
+  position: relative;
+  margin-top: 8rpx;
+}
+
+.global-search {
+  display: flex;
+  align-items: center;
+  height: 86rpx;
+  padding: 0 12rpx 0 28rpx;
+  background: $card;
+  border: $border-card;
+  border-radius: $radius-pill;
+  box-shadow: $shadow-card;
+}
+
+.global-search-input {
+  flex: 1;
+  margin-left: 14rpx;
+  font-size: 26rpx;
+  color: $ink;
+}
+
+.search-clear {
+  padding: 12rpx;
+}
+
+.search-go {
+  height: 62rpx;
+  line-height: 62rpx;
+  padding: 0 26rpx;
+  border-radius: $radius-pill;
+  background: $green;
+  color: $card;
   font-size: 24rpx;
+  font-weight: 600;
+  margin-left: 8rpx;
+}
+
+.search-suggest {
+  margin-top: 12rpx;
+  padding: 16rpx 22rpx;
+}
+
+.suggest-group-label {
+  display: block;
+  font-size: 21rpx;
+  color: $ink3;
+  margin: 14rpx 0 6rpx;
+}
+
+.suggest-item {
+  display: flex;
+  align-items: center;
+  padding: 14rpx 0;
+  border-bottom: 1px solid $line;
+}
+
+.suggest-item:last-child {
+  border-bottom: none;
+}
+
+.suggest-item.primary .suggest-main {
+  flex: 1;
+  margin-left: 12rpx;
+  font-size: 25rpx;
   color: $green-d;
-  max-width: 220rpx;
+  font-weight: 600;
+}
+
+.suggest-loc-copy {
+  flex: 1;
+  min-width: 0;
+  margin-left: 16rpx;
+}
+
+.suggest-loc-path {
+  display: block;
+  font-size: 26rpx;
+  color: $ink;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
+.suggest-loc-sub {
+  display: block;
+  font-size: 21rpx;
+  color: $ink3;
+  margin-top: 2rpx;
+}
+
 .skeleton-card {
   padding: 36rpx;
-  margin-top: 24rpx;
+  margin-top: 20rpx;
 }
 
 .skeleton-line {
@@ -586,8 +860,8 @@ onShow(refresh)
 .overview {
   display: flex;
   align-items: center;
-  padding: 32rpx 26rpx;
-  margin-top: 24rpx;
+  padding: 28rpx 20rpx;
+  margin-top: 20rpx;
 }
 
 .stat {
@@ -597,20 +871,47 @@ onShow(refresh)
   align-items: center;
 }
 
+.stat:active {
+  opacity: 0.72;
+}
+
 .stat + .stat {
   border-left: 1px solid $line;
 }
 
 .stat-num {
-  font-size: 44rpx;
+  font-size: 42rpx;
   font-weight: 700;
   color: $ink;
 }
 
 .stat-label {
-  margin-top: 8rpx;
+  margin-top: 6rpx;
   font-size: 22rpx;
   color: $ink2;
+}
+
+.calm-banner {
+  display: flex;
+  align-items: center;
+  margin-top: 20rpx;
+  padding: 20rpx 26rpx;
+  background: $green-l;
+}
+
+.calm-dot {
+  width: 14rpx;
+  height: 14rpx;
+  border-radius: 50%;
+  background: $green;
+  margin-right: 14rpx;
+  flex-shrink: 0;
+}
+
+.calm-text {
+  font-size: 24rpx;
+  color: $green-d;
+  font-weight: 500;
 }
 
 .alert-grid {
@@ -633,6 +934,14 @@ onShow(refresh)
   margin-left: 20rpx;
 }
 
+.alert-card.tone-warn {
+  background: linear-gradient(180deg, $amber-l 0%, $card 62%);
+}
+
+.alert-card.tone-terra {
+  background: linear-gradient(180deg, $terra-l 0%, $card 62%);
+}
+
 .alert-card.clickable:active {
   opacity: 0.86;
 }
@@ -643,9 +952,9 @@ onShow(refresh)
 }
 
 .alert-icon {
-  width: 52rpx;
-  height: 52rpx;
-  border-radius: 50%;
+  width: 48rpx;
+  height: 48rpx;
+  border-radius: 16rpx;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -656,8 +965,8 @@ onShow(refresh)
   background: $amber-l;
 }
 
-.alert-icon.info {
-  background: #f2eefc;
+.alert-icon.terra {
+  background: $terra-l;
 }
 
 .alert-title {
@@ -681,8 +990,8 @@ onShow(refresh)
   color: $amber;
 }
 
-.alert-count.purple {
-  color: $purple;
+.alert-count.terra {
+  color: $terra;
 }
 
 .alert-count.zero {
@@ -695,20 +1004,54 @@ onShow(refresh)
   color: $ink3;
 }
 
-.alert-names {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  height: 66rpx;
-  margin-top: 10rpx;
-  font-size: 22rpx;
-  color: $ink2;
-  line-height: 33rpx;
-  overflow: hidden;
+.alert-pills {
+  margin-top: 14rpx;
+  display: flex;
+  flex-direction: column;
 }
 
-.alert-names.calm {
+.alert-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6rpx 12rpx;
+  border-radius: 12rpx;
+  background: $surface-subtle;
+  font-size: 21rpx;
+}
+
+.alert-pill + .alert-pill {
+  margin-top: 8rpx;
+}
+
+.pill-name {
+  flex: 1;
+  min-width: 0;
+  color: $ink;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pill-tag {
+  margin-left: 8rpx;
+  flex-shrink: 0;
+  font-weight: 600;
+}
+
+.alert-pill.warn .pill-tag {
+  color: $amber;
+}
+
+.alert-pill.terra .pill-tag {
+  color: $terra;
+}
+
+.alert-empty {
+  margin-top: 14rpx;
+  font-size: 22rpx;
   color: $ink3;
+  line-height: 1.5;
 }
 
 .quick-grid {
@@ -721,16 +1064,17 @@ onShow(refresh)
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 8rpx 0;
+  padding: 6rpx 0;
 }
 
 .quick-icon {
   width: 88rpx;
   height: 88rpx;
-  border-radius: 50%;
+  border-radius: 28rpx;
   display: flex;
   align-items: center;
   justify-content: center;
+  transition: transform 0.15s ease;
 }
 
 .quick-icon.add {
@@ -742,19 +1086,15 @@ onShow(refresh)
 }
 
 .quick-icon.inbound {
-  background: #eef3fb;
+  background: $blue-l;
 }
 
 .quick-icon.restock {
-  background: #f2eefc;
+  background: $terra-l;
 }
 
 .quick-item:active .quick-icon {
-  transform: scale(0.94);
-}
-
-.quick-icon {
-  transition: transform 0.15s ease;
+  transform: scale(0.93);
 }
 
 .quick-text {
@@ -775,7 +1115,7 @@ onShow(refresh)
 .onboard-icon {
   width: 64rpx;
   height: 64rpx;
-  border-radius: 50%;
+  border-radius: 20rpx;
   background: $green-l;
   display: flex;
   align-items: center;
@@ -812,24 +1152,69 @@ onShow(refresh)
   margin-left: 16rpx;
 }
 
-.activity {
+.checklist-entry {
   margin-top: 20rpx;
+  display: flex;
+  align-items: center;
+  background: linear-gradient(135deg, $surface-subtle 0%, $card 70%);
 }
 
-.section-title-inner {
-  font-size: 30rpx;
+.checklist-entry:active {
+  opacity: 0.86;
+}
+
+.checklist-badge {
+  font-size: 20rpx;
+  font-weight: 700;
+  color: $terra;
+  background: $terra-l;
+  padding: 6rpx 14rpx;
+  border-radius: 12rpx;
+  flex-shrink: 0;
+}
+
+.checklist-main {
+  flex: 1;
+  min-width: 0;
+  margin: 0 16rpx;
+}
+
+.checklist-title {
+  display: block;
+  font-size: 28rpx;
   font-weight: 600;
   color: $ink;
+}
+
+.checklist-sub {
+  display: block;
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  color: $ink2;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.activity {
+  margin-top: 20rpx;
 }
 
 .activity-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  margin-bottom: 12rpx;
+}
+
+.section-title-inner {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: $ink;
 }
 
 .activity-all {
-  font-size: 23rpx;
+  font-size: 24rpx;
   color: $green-d;
 }
 
@@ -837,7 +1222,7 @@ onShow(refresh)
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 18rpx 0;
+  padding: 16rpx 0;
   border-bottom: 1px solid $line;
 }
 
@@ -848,7 +1233,7 @@ onShow(refresh)
 .activity-title {
   flex: 1;
   min-width: 0;
-  font-size: 25rpx;
+  font-size: 26rpx;
   color: $ink;
   overflow: hidden;
   white-space: nowrap;
@@ -857,15 +1242,15 @@ onShow(refresh)
 
 .activity-time {
   margin-left: 16rpx;
-  font-size: 21rpx;
+  font-size: 22rpx;
   color: $ink3;
   flex-shrink: 0;
 }
 
 .activity-empty {
   display: block;
-  padding: 24rpx 0 8rpx;
-  font-size: 23rpx;
+  padding: 16rpx 0 8rpx;
+  font-size: 24rpx;
   color: $ink3;
 }
 </style>

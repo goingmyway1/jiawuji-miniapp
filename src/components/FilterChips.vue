@@ -40,20 +40,23 @@ function select(value: string | number): void {
 }
 
 .chip {
-  height: 64rpx;
-  line-height: 64rpx;
-  padding: 0 28rpx;
-  margin-right: 16rpx;
+  height: 62rpx;
+  line-height: 62rpx;
+  padding: 0 26rpx;
+  margin-right: 14rpx;
   border-radius: $radius-pill;
   background: $card;
+  border: $border-card;
   color: $ink2;
   font-size: 24rpx;
   flex-shrink: 0;
+  transition: all 0.15s ease;
 }
 
 .chip.active {
-  background: $green-l;
-  color: $green-d;
+  background: $green;
+  border-color: $green;
+  color: $card;
   font-weight: 600;
 }
 </style>

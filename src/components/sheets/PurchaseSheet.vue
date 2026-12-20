@@ -216,7 +216,7 @@ async function onSubmit(mode: PurchaseMode): Promise<void> {
 .failed-line {
   display: block;
   font-size: 22rpx;
-  color: #d04b4b;
+  color: $red;
   line-height: 1.6;
 }
 
