@@ -1,11 +1,28 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { archiveItem, deleteItem, getItem, restoreItem } from '@/api/item'
+import {
+  archiveItem,
+  deleteItem,
+  getItem,
+  markItemOpened,
+  replaceItem,
+  restoreItem
+} from '@/api/item'
 import type { CommandResult, ItemDetail } from '@/types/item'
-import { CATEGORY_ICON_MAP, LOG_ACTION_TEXT } from '@/utils/constants'
-import { expiryInfo, formatDate, formatMoney, formatRelative, quantityText } from '@/utils/format'
+import { LOG_ACTION_TEXT, PAO_SHELF_PRESETS } from '@/utils/constants'
+import {
+  computeEffectiveExpiryDate,
+  expiryInfo,
+  formatDate,
+  formatMoney,
+  formatRelative,
+  quantityText,
+  replaceCycleInfo,
+  todayString
+} from '@/utils/format'
 import { ensureLogin } from '@/utils/authGuard'
+import { idempotencyKey } from '@/utils/idempotency'
 import { ApiError } from '@/utils/request'
 import { confirm, errorMessage, toast, toastError } from '@/utils/ui'
 import { useCatalogStore } from '@/stores/catalog'
@@ -40,17 +57,51 @@ const discardVisible = ref(false)
 const expireVisible = ref(false)
 const moveVisible = ref(false)
 const restockVisible = ref(false)
+
+// PAO 开封快捷弹窗
+const paoVisible = ref(false)
+const paoDays = ref<number | null>(30)
+const paoSaving = ref(false)
+
+// 周期换新快捷弹窗
+const replaceVisible = ref(false)
+const deductSpare = ref(false)
+const replaceSaving = ref(false)
+
 const { state: undoState, show: showUndo, undo } = useUndo(reload)
 
-const iconName = computed(() => {
+const categoryKey = computed(() => {
   if (!detail.value) {
-    return 'more-filled'
+    return 'other'
   }
   const category = catalog.categories.find((item) => item.id === detail.value!.categoryId)
-  return (category && CATEGORY_ICON_MAP[category.iconKey]) || 'more-filled'
+  return category?.iconKey || 'other'
 })
 
-const expiry = computed(() => expiryInfo(detail.value?.expiryDate))
+const expiry = computed(() =>
+  expiryInfo(
+    detail.value?.expiryDate,
+    detail.value?.openedDate,
+    detail.value?.openedShelfDays
+  )
+)
+
+const effectiveExpiry = computed(() =>
+  computeEffectiveExpiryDate(
+    detail.value?.expiryDate,
+    detail.value?.openedDate,
+    detail.value?.openedShelfDays
+  )
+)
+
+const replaceCycle = computed(() =>
+  replaceCycleInfo(
+    detail.value?.enableReplaceAlert,
+    detail.value?.lastReplacedDate,
+    detail.value?.replaceCycleDays
+  )
+)
+
 const locationSegments = computed<string[]>(() => {
   const item = detail.value
   if (!item) {
@@ -61,15 +112,22 @@ const locationSegments = computed<string[]>(() => {
   }
   return item.locationName ? [item.locationName] : []
 })
+
 const canDelete = computed(() => {
   if (!detail.value) {
     return false
   }
   return user.canManage || (!!user.user?.id && detail.value.createdBy === user.user.id)
 })
-const hasPurchaseInfo = computed(() => {
-  const item = detail.value
-  return !!item && (!!item.purchaseDate || item.purchasePrice !== null || !!item.expiryDate || !!item.openedDate)
+
+const waterPercent = computed(() => {
+  if (!detail.value) return 0
+  const qty = Math.max(0, Number(detail.value.quantity || 0))
+  const min = Math.max(0, Number(detail.value.minQuantity || 0))
+  const target = Math.max(0, Number(detail.value.targetQuantity || 0))
+  if (min <= 0 && target <= 0) return 0
+  const denom = Math.max(target, min * 2, qty, 1)
+  return Math.min(100, Math.round((qty / denom) * 100))
 })
 
 async function reload(): Promise<void> {
@@ -94,6 +152,67 @@ async function reload(): Promise<void> {
     }
   } finally {
     loading.value = false
+  }
+}
+
+function openPaoSheet(): void {
+  if (!ensureLogin() || !detail.value) {
+    return
+  }
+  paoDays.value = detail.value.openedShelfDays || 30
+  paoVisible.value = true
+}
+
+async function confirmMarkOpened(): Promise<void> {
+  if (!detail.value || paoSaving.value) {
+    return
+  }
+  paoSaving.value = true
+  try {
+    detail.value = await markItemOpened(detail.value.id, {
+      openedDate: todayString(),
+      openedShelfDays: paoDays.value
+    })
+    catalog.markItemsDirty()
+    paoVisible.value = false
+    toast('已记录今日开封', 'success')
+  } catch (err) {
+    toastError(err, '标记开封失败')
+  } finally {
+    paoSaving.value = false
+  }
+}
+
+function openReplaceSheet(): void {
+  if (!ensureLogin() || !detail.value) {
+    return
+  }
+  deductSpare.value = Number(detail.value.quantity || 0) >= 1
+  replaceVisible.value = true
+}
+
+async function confirmReplace(): Promise<void> {
+  if (!detail.value || replaceSaving.value) {
+    return
+  }
+  replaceSaving.value = true
+  try {
+    detail.value = await replaceItem(
+      detail.value.id,
+      {
+        replacedDate: todayString(),
+        deductStock: deductSpare.value
+      },
+      deductSpare.value ? idempotencyKey() : undefined
+    )
+    catalog.markItemsDirty()
+    restockStore.refreshPendingCount()
+    replaceVisible.value = false
+    toast('已完成换新并重置周期', 'success')
+  } catch (err) {
+    toastError(err, '记录换新失败')
+  } finally {
+    replaceSaving.value = false
   }
 }
 
@@ -226,53 +345,107 @@ onShow(reload)
     <view v-if="loading" class="loading-tip">加载中…</view>
     <error-state v-else-if="error && !detail" :message="error" @retry="reload" />
     <template v-else-if="detail">
+      <!-- 顶部主卡 -->
       <view class="hero card">
         <view class="hero-head">
-          <category-icon :icon="iconName" size="lg" />
+          <category-icon :icon-key="categoryKey" size="lg" />
+
           <view class="hero-title">
             <view class="hero-name-row">
               <text class="hero-name">{{ detail.name }}</text>
               <status-pill :state="detail.stockState" />
             </view>
-            <text class="hero-sub">{{ detail.categoryName }}<text v-if="detail.brand"> · {{ detail.brand }}</text></text>
+            <text class="hero-sub">
+              {{ detail.categoryName }}
+              <text v-if="detail.brand"> · {{ detail.brand }}</text>
+              <text v-if="detail.specification"> · {{ detail.specification }}</text>
+            </text>
           </view>
         </view>
+
         <view class="quantity-row">
-          <text class="quantity">{{ quantityText(detail.quantity, '') }}</text>
+          <text class="quantity num-tabular">{{ quantityText(detail.quantity, '') }}</text>
           <text class="unit">{{ detail.unit }}</text>
         </view>
+
+        <view v-if="detail.minQuantity > 0 || detail.targetQuantity > 0" class="hero-water">
+          <view class="hero-water-track">
+            <view
+              class="hero-water-fill"
+              :class="detail.stockState.toLowerCase()"
+              :style="{ width: `${waterPercent}%` }"
+            />
+          </view>
+          <text class="hero-water-label num-tabular">
+            安全线 {{ quantityText(detail.minQuantity, detail.unit) }}
+            <text v-if="detail.targetQuantity > 0"> · 目标 {{ quantityText(detail.targetQuantity, detail.unit) }}</text>
+          </text>
+        </view>
+
         <view class="hero-tags">
-          <text v-if="expiry.state !== 'none'" class="tag" :class="expiry.state">{{ expiry.text }}</text>
+          <text v-if="expiry.state !== 'none'" class="tag num-tabular" :class="expiry.state">{{ expiry.text }}</text>
           <text v-if="detail.status === 'ARCHIVED'" class="tag archived">已归档</text>
+          <view
+            v-if="detail.status === 'ACTIVE' && !detail.openedDate"
+            class="open-quick-pill"
+            @tap="openPaoSheet"
+          >
+            + 标记今日开封
+          </view>
         </view>
       </view>
 
+      <!-- 耗材定期换新进度卡 -->
+      <view v-if="replaceCycle.active" class="card replace-card">
+        <view class="replace-head">
+          <view>
+            <text class="card-title">耗材换新周期</text>
+            <text class="replace-sub num-tabular">
+              建议每 {{ detail.replaceCycleDays }} 天更换 · 上次 {{ formatDate(detail.lastReplacedDate) }}
+            </text>
+          </view>
+          <view
+            v-if="detail.status === 'ACTIVE'"
+            class="btn btn-secondary btn-sm"
+            @tap="openReplaceSheet"
+          >
+            今日已换新
+          </view>
+        </view>
+        <view class="replace-track">
+          <view
+            class="replace-fill"
+            :class="{ overdue: replaceCycle.overdue, warn: replaceCycle.dueSoon }"
+            :style="{ width: `${replaceCycle.ratio}%` }"
+          />
+        </view>
+        <view class="replace-foot">
+          <text class="replace-status num-tabular" :class="{ overdue: replaceCycle.overdue }">
+            {{ replaceCycle.text }}
+          </text>
+          <text class="replace-next num-tabular">下次：{{ replaceCycle.nextDate }}</text>
+        </view>
+      </view>
+
+      <!-- 存放位置与库存参数 -->
       <view class="card">
         <view class="form-item" @tap="detail.status === 'ACTIVE' ? openSheet('move') : undefined">
           <text class="form-label">存放位置</text>
           <view class="form-value loc-crumb-wrap">
             <template v-if="locationSegments.length > 0">
-              <uni-icons type="home-filled" size="15" color="#2fa36b" />
+              <uni-icons type="location-filled" size="15" color="#2f7d57" />
               <template v-for="(seg, idx) in locationSegments" :key="idx">
-                <text class="loc-sep">›</text>
-                <text class="loc-seg" :class="{ leaf: idx === locationSegments.length - 1 }">{{ seg }}</text>
+                <text v-if="idx > 0" class="loc-sep">›</text>
+                <text class="loc-seg" :class="{ first: idx === 0, leaf: idx === locationSegments.length - 1 }">{{ seg }}</text>
               </template>
             </template>
             <text v-else class="loc-empty">未指定位置</text>
           </view>
-          <uni-icons v-if="detail.status === 'ACTIVE'" type="right" size="14" color="#9aa9a1" />
-        </view>
-        <view v-if="detail.minQuantity > 0" class="form-item">
-          <text class="form-label">最低库存</text>
-          <text class="form-value">{{ quantityText(detail.minQuantity, detail.unit) }}</text>
-        </view>
-        <view v-if="detail.targetQuantity > 0" class="form-item">
-          <text class="form-label">目标库存</text>
-          <text class="form-value">{{ quantityText(detail.targetQuantity, detail.unit) }}</text>
+          <uni-icons v-if="detail.status === 'ACTIVE'" type="right" size="14" color="#9c9488" />
         </view>
         <view class="form-item">
           <text class="form-label">默认使用量</text>
-          <text class="form-value">{{ quantityText(detail.defaultUsageAmount, detail.unit) }}</text>
+          <text class="form-value num-tabular">{{ quantityText(detail.defaultUsageAmount, detail.unit) }}</text>
         </view>
         <view v-if="detail.note" class="note-row">
           <text class="form-label">备注</text>
@@ -280,30 +453,53 @@ onShow(reload)
         </view>
       </view>
 
-      <view v-if="hasPurchaseInfo" class="card">
-        <text class="card-title">购买与保质期</text>
-        <view v-if="detail.purchaseDate" class="form-item">
-          <text class="form-label">购买日期</text>
-          <text class="form-value">{{ formatDate(detail.purchaseDate) }}</text>
+      <!-- 购买与保质期（含开封 PAO） -->
+      <view class="card">
+        <view class="card-title-row">
+          <text class="card-title">保质期与购买信息</text>
+          <text v-if="detail.status === 'ACTIVE'" class="card-link" @tap="openPaoSheet">
+            {{ detail.openedDate ? '修改开封期' : '标记开封' }}
+          </text>
         </view>
-        <view v-if="detail.purchasePrice !== null" class="form-item">
-          <text class="form-label">购买价格</text>
-          <text class="form-value">¥{{ formatMoney(detail.purchasePrice) }}</text>
-        </view>
-        <view v-if="detail.productionDate" class="form-item">
-          <text class="form-label">生产日期</text>
-          <text class="form-value">{{ formatDate(detail.productionDate) }}</text>
-        </view>
-        <view v-if="detail.expiryDate" class="form-item">
-          <text class="form-label">到期日期</text>
-          <text class="form-value">{{ formatDate(detail.expiryDate) }}</text>
+        <view v-if="effectiveExpiry.effectiveDate" class="form-item">
+          <text class="form-label">有效到期日</text>
+          <text class="form-value num-tabular highlight-date">
+            {{ formatDate(effectiveExpiry.effectiveDate) }}
+            <text v-if="effectiveExpiry.byPao" class="pao-hint">（按开封期）</text>
+          </text>
         </view>
         <view v-if="detail.openedDate" class="form-item">
           <text class="form-label">开封日期</text>
-          <text class="form-value">{{ formatDate(detail.openedDate) }}</text>
+          <text class="form-value num-tabular">
+            {{ formatDate(detail.openedDate) }}
+            <text v-if="detail.openedShelfDays">（开封 {{ detail.openedShelfDays }} 天内用完）</text>
+          </text>
+        </view>
+        <view v-if="detail.expiryDate && !effectiveExpiry.byPao" class="form-item">
+          <text class="form-label">包装到期日</text>
+          <text class="form-value num-tabular">{{ formatDate(detail.expiryDate) }}</text>
+        </view>
+        <view v-if="detail.productionDate" class="form-item">
+          <text class="form-label">生产日期</text>
+          <text class="form-value num-tabular">{{ formatDate(detail.productionDate) }}</text>
+        </view>
+        <view v-if="detail.purchaseDate" class="form-item">
+          <text class="form-label">购买日期</text>
+          <text class="form-value num-tabular">{{ formatDate(detail.purchaseDate) }}</text>
+        </view>
+        <view v-if="detail.purchasePrice !== null" class="form-item">
+          <text class="form-label">购买价格</text>
+          <text class="form-value num-tabular">¥{{ formatMoney(detail.purchasePrice) }}</text>
+        </view>
+        <view
+          v-if="!effectiveExpiry.effectiveDate && !detail.openedDate && !detail.purchaseDate && detail.purchasePrice === null"
+          class="muted log-empty"
+        >
+          暂未设置保质期或购买信息，可点击右上角「标记开封」或编辑补充
         </view>
       </view>
 
+      <!-- 最近库存流水 -->
       <view class="card">
         <view class="card-title-row">
           <text class="card-title">最近库存流水</text>
@@ -315,39 +511,41 @@ onShow(reload)
             <text class="log-action">{{ LOG_ACTION_TEXT[log.action] || log.action }}</text>
             <text class="log-time">{{ formatRelative(log.createdAt) }}</text>
           </view>
-          <text class="log-delta" :class="{ minus: log.afterQuantity < log.beforeQuantity }">
+          <text class="log-delta num-tabular" :class="{ minus: log.afterQuantity < log.beforeQuantity }">
             {{ log.beforeQuantity }} → {{ log.afterQuantity }}
           </text>
         </view>
       </view>
 
+      <!-- 吸底操作栏 -->
       <view v-if="detail.status === 'ACTIVE'" class="bottom-bar">
         <view class="btn btn-secondary bottom-btn" @tap="useVisible = true">使用</view>
         <view class="btn btn-primary bottom-btn main" @tap="inboundVisible = true">入库</view>
         <view class="more-btn" @tap="moreVisible = true">
-          <uni-icons type="more-filled" size="22" color="#16241c" />
+          <uni-icons type="more-filled" size="22" color="#27241f" />
         </view>
       </view>
       <view v-else class="bottom-bar">
         <view class="btn btn-primary bottom-btn" @tap="onRestore">恢复物品</view>
       </view>
 
+      <!-- 更多操作抽屉 -->
       <bottom-sheet v-model:visible="moreVisible" title="更多操作">
         <view class="menu-sheet">
+          <view class="menu-row" @tap="goEdit">
+            <text class="menu-label">编辑物品信息</text>
+          </view>
           <view class="menu-row" @tap="openSheet('adjust')">
-            <text class="menu-label">调整库存</text>
+            <text class="menu-label">盘点调整库存</text>
+          </view>
+          <view class="menu-row" @tap="openSheet('restock')">
+            <text class="menu-label">加入待买清单</text>
           </view>
           <view class="menu-row" @tap="openSheet('discard')">
             <text class="menu-label">丢弃物品</text>
           </view>
-          <view v-if="detail.expiryDate" class="menu-row" @tap="openSheet('expire')">
+          <view v-if="effectiveExpiry.effectiveDate" class="menu-row" @tap="openSheet('expire')">
             <text class="menu-label">过期处理</text>
-          </view>
-          <view class="menu-row" @tap="openSheet('restock')">
-            <text class="menu-label">加入补货</text>
-          </view>
-          <view class="menu-row" @tap="goEdit">
-            <text class="menu-label">编辑物品</text>
           </view>
           <view class="menu-row" @tap="onArchive">
             <text class="menu-label">归档物品</text>
@@ -356,6 +554,59 @@ onShow(reload)
             <text class="menu-label danger">删除物品</text>
           </view>
         </view>
+      </bottom-sheet>
+
+      <!-- 标记今日开封 PAO 弹窗 -->
+      <bottom-sheet v-model:visible="paoVisible" title="标记今日开封">
+        <view class="pao-sheet">
+          <text class="pao-desc">牛奶、酱料、护肤品等开封后容易变质，选择开封后需要在多少天内用完：</text>
+          <view class="pao-grid">
+            <view
+              v-for="p in PAO_SHELF_PRESETS"
+              :key="p.days"
+              class="pao-option"
+              :class="{ active: paoDays === p.days }"
+              @tap="paoDays = p.days"
+            >
+              <text class="pao-option-title">{{ p.label }}内</text>
+              <text class="pao-option-sub num-tabular">{{ p.days }} 天</text>
+            </view>
+            <view
+              class="pao-option"
+              :class="{ active: paoDays === null }"
+              @tap="paoDays = null"
+            >
+              <text class="pao-option-title">仅记开封日</text>
+              <text class="pao-option-sub">不限天数</text>
+            </view>
+          </view>
+        </view>
+        <template #footer>
+          <view class="btn btn-primary" :class="{ disabled: paoSaving }" @tap="confirmMarkOpened">
+            {{ paoSaving ? '保存中…' : '确认今日开封' }}
+          </view>
+        </template>
+      </bottom-sheet>
+
+      <!-- 今日换新确认弹窗 -->
+      <bottom-sheet v-model:visible="replaceVisible" title="耗材换新打卡">
+        <view class="replace-sheet">
+          <text class="pao-desc">
+            将上次换新日更新为今天（{{ todayString() }}），并重新开始 {{ detail.replaceCycleDays }} 天倒计时。
+          </text>
+          <view v-if="detail.quantity >= 1" class="deduct-row">
+            <view class="deduct-copy">
+              <text class="deduct-title">同时扣减 1 {{ detail.unit }}备用库存</text>
+              <text class="deduct-sub num-tabular">当前库存 {{ quantityText(detail.quantity, detail.unit) }}</text>
+            </view>
+            <switch :checked="deductSpare" color="#2f7d57" @change="deductSpare = $event.detail.value" />
+          </view>
+        </view>
+        <template #footer>
+          <view class="btn btn-primary" :class="{ disabled: replaceSaving }" @tap="confirmReplace">
+            {{ replaceSaving ? '处理中…' : '确认已完成换新' }}
+          </view>
+        </template>
       </bottom-sheet>
 
       <use-sheet
@@ -400,7 +651,7 @@ onShow(reload)
 
 .hero-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
 }
 
 .hero-title {
@@ -412,13 +663,14 @@ onShow(reload)
 .hero-name-row {
   display: flex;
   align-items: center;
+  gap: 12rpx;
 }
 
 .hero-name {
   font-size: 38rpx;
   font-weight: 700;
   color: $ink;
-  max-width: 320rpx;
+  max-width: 340rpx;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -447,34 +699,146 @@ onShow(reload)
 .unit {
   font-size: 26rpx;
   color: $ink2;
-  margin-left: 8rpx;
+  margin-left: 10rpx;
+}
+
+.hero-water {
+  margin-top: 16rpx;
+}
+
+.hero-water-track {
+  width: 100%;
+  height: 12rpx;
+  border-radius: $radius-pill;
+  background: $surface-subtle;
+  overflow: hidden;
+}
+
+.hero-water-fill {
+  height: 100%;
+  border-radius: $radius-pill;
+  background: $green;
+}
+
+.hero-water-fill.low {
+  background: $amber;
+}
+
+.hero-water-fill.out {
+  background: $red;
+}
+
+.hero-water-label {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 21rpx;
+  color: $ink3;
 }
 
 .hero-tags {
   display: flex;
-  margin-top: 12rpx;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-top: 18rpx;
 }
 
 .tag {
   font-size: 22rpx;
-  padding: 4rpx 14rpx;
+  font-weight: 600;
+  padding: 6rpx 18rpx;
   border-radius: $radius-pill;
-  margin-right: 12rpx;
 }
 
 .tag.soon {
   background: $amber-l;
-  color: #c9762a;
+  color: $amber;
+}
+
+.tag.opened {
+  background: $terra-l;
+  color: $terra;
 }
 
 .tag.expired {
   background: $red-l;
-  color: #d04b4b;
+  color: $red;
 }
 
 .tag.archived {
   background: $line;
   color: $ink2;
+}
+
+.open-quick-pill {
+  font-size: 22rpx;
+  font-weight: 600;
+  padding: 6rpx 20rpx;
+  border-radius: $radius-pill;
+  background: $surface-subtle;
+  color: $terra;
+  border: 1px solid $line;
+}
+
+.replace-card {
+  background: linear-gradient(180deg, $surface-subtle 0%, $card 60%);
+}
+
+.replace-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.replace-sub {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 22rpx;
+  color: $ink2;
+}
+
+.replace-track {
+  height: 12rpx;
+  border-radius: $radius-pill;
+  background: $line;
+  overflow: hidden;
+  margin-top: 20rpx;
+}
+
+.replace-fill {
+  height: 100%;
+  border-radius: $radius-pill;
+  background: $green;
+}
+
+.replace-fill.warn {
+  background: $amber;
+}
+
+.replace-fill.overdue {
+  background: $red;
+}
+
+.replace-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12rpx;
+}
+
+.replace-status {
+  font-size: 23rpx;
+  font-weight: 600;
+  color: $green-d;
+}
+
+.replace-status.overdue {
+  color: $red;
+}
+
+.replace-next {
+  font-size: 22rpx;
+  color: $ink3;
 }
 
 .note-row {
@@ -498,6 +862,10 @@ onShow(reload)
 .loc-seg {
   font-size: 26rpx;
   color: $ink2;
+}
+
+.loc-seg.first {
+  margin-left: 6rpx;
 }
 
 .loc-seg.leaf {
@@ -533,12 +901,24 @@ onShow(reload)
 
 .card-link {
   font-size: 24rpx;
+  font-weight: 600;
   color: $green-d;
   padding: 8rpx 0;
 }
 
+.highlight-date {
+  font-weight: 600;
+  color: $ink;
+}
+
+.pao-hint {
+  font-size: 22rpx;
+  color: $terra;
+  font-weight: 500;
+}
+
 .log-empty {
-  padding: 24rpx 0 8rpx;
+  padding: 20rpx 0 8rpx;
 }
 
 .log-row {
@@ -571,6 +951,7 @@ onShow(reload)
 
 .log-delta {
   font-size: 26rpx;
+  font-weight: 600;
   color: $green-d;
 }
 
@@ -587,7 +968,7 @@ onShow(reload)
   align-items: center;
   padding: 20rpx 32rpx calc(20rpx + env(safe-area-inset-bottom));
   background: $card;
-  box-shadow: 0 -4rpx 20rpx rgba(28, 74, 54, 0.06);
+  box-shadow: 0 -4rpx 20rpx rgba(51, 43, 32, 0.06);
   z-index: 40;
 }
 
@@ -606,7 +987,7 @@ onShow(reload)
   height: 88rpx;
   margin-left: 16rpx;
   border-radius: 50%;
-  background: $bg;
+  background: $surface-subtle;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -634,5 +1015,86 @@ onShow(reload)
 
 .menu-label.danger {
   color: $red;
+}
+
+.pao-sheet,
+.replace-sheet {
+  padding: 8rpx 0 20rpx;
+}
+
+.pao-desc {
+  display: block;
+  font-size: 25rpx;
+  color: $ink2;
+  line-height: 1.6;
+  margin-bottom: 24rpx;
+}
+
+.pao-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16rpx;
+}
+
+.pao-option {
+  width: calc(33.333% - 12rpx);
+  padding: 20rpx 12rpx;
+  border-radius: 22rpx;
+  background: $surface-subtle;
+  border: 1.5px solid transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  box-sizing: border-box;
+}
+
+.pao-option.active {
+  background: $terra-l;
+  border-color: $terra;
+}
+
+.pao-option-title {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: $ink;
+}
+
+.pao-option.active .pao-option-title {
+  color: $terra;
+}
+
+.pao-option-sub {
+  margin-top: 4rpx;
+  font-size: 21rpx;
+  color: $ink3;
+}
+
+.deduct-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 22rpx 24rpx;
+  background: $surface-subtle;
+  border-radius: $radius-md;
+}
+
+.deduct-copy {
+  flex: 1;
+  min-width: 0;
+  margin-right: 16rpx;
+}
+
+.deduct-title {
+  display: block;
+  font-size: 27rpx;
+  font-weight: 600;
+  color: $ink;
+}
+
+.deduct-sub {
+  display: block;
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  color: $ink3;
 }
 </style>

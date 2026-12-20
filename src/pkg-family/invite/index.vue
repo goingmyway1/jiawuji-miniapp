@@ -147,7 +147,7 @@ onShow(load)
   margin-left: 16rpx;
   line-height: 88rpx;
   background: $green;
-  color: #ffffff;
+  color: $card;
   border-radius: $radius-pill;
   font-size: 30rpx;
   font-weight: 600;

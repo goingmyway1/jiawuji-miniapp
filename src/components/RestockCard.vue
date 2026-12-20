@@ -3,7 +3,7 @@ import type { RestockView } from '@/types/restock'
 import { formatMoney, formatRelative, quantityText } from '@/utils/format'
 import { RESTOCK_SOURCE_TEXT } from '@/utils/constants'
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     record: RestockView
     selectable?: boolean
@@ -16,52 +16,66 @@ withDefaults(
 
 const emit = defineEmits<{
   (e: 'toggle', id: number): void
-  (e: 'edit', record: RestockView): void
-  (e: 'cancel', record: RestockView): void
-  (e: 'stock', record: RestockView): void
+  (e: 'edit', id: number): void
+  (e: 'cancel', id: number): void
+  (e: 'stock', id: number): void
 }>()
+
+function onToggle(): void {
+  if (!props.selectable) {
+    return
+  }
+  emit('toggle', props.record.id)
+}
 </script>
 
 <template>
-  <view class="restock-card">
+  <view class="restock-card" :class="{ checked: selectable && selected }">
     <view class="restock-top">
       <view
         v-if="selectable"
-        class="check"
-        :class="{ checked: selected }"
-        @tap.stop="emit('toggle', record.id)"
+        class="check-hit"
+        @tap.stop="onToggle"
       >
-        <uni-icons v-if="selected" type="checkmarkempty" size="14" color="#ffffff" />
+        <view class="check" :class="{ checked: selected }">
+          <uni-icons v-if="selected" type="checkmarkempty" size="15" color="#ffffff" />
+        </view>
       </view>
-      <view class="restock-main" @tap="selectable && emit('toggle', record.id)">
+
+      <view class="restock-main" @tap="onToggle">
         <view class="name-row">
-          <text class="restock-name">{{ record.name }}</text>
+          <text class="restock-name" :class="{ done: selectable && selected }">{{ record.name }}</text>
           <text class="source-tag" :class="record.source === 'AUTO' ? 'auto' : 'manual'">
             {{ RESTOCK_SOURCE_TEXT[record.source] }}
           </text>
         </view>
-        <text class="restock-sub">
-          {{ quantityText(record.quantity, record.unit) }}
-          <text v-if="locationName"> · {{ locationName }}</text>
+        <text class="restock-sub num-tabular">
+          需买 {{ quantityText(record.quantity, record.unit) }}
+          <text v-if="locationName"> · 入库至 {{ locationName }}</text>
         </text>
-        <text v-if="record.purchasePrice !== null" class="restock-sub">采购价 ¥{{ formatMoney(record.purchasePrice) }}</text>
+        <text v-if="record.purchasePrice !== null" class="restock-price num-tabular">
+          预估 ¥{{ formatMoney(record.purchasePrice) }}
+        </text>
         <text v-if="record.note" class="restock-note">{{ record.note }}</text>
-        <text class="restock-time">{{ formatRelative(record.createdAt) }}</text>
+        <text v-if="!pending" class="restock-time">{{ formatRelative(record.createdAt) }}</text>
       </view>
+
       <view class="restock-side">
-        <text v-if="record.status === 'PURCHASED'" class="state-text">
+        <text v-if="record.status === 'PURCHASED'" class="state-text" :class="{ stocked: record.stocked }">
           {{ record.stocked ? '已入库' : '待入库' }}
         </text>
         <text v-if="record.status === 'CANCELED'" class="state-text">已取消</text>
         <view v-if="pending" class="side-actions">
-          <text class="link" @tap.stop="emit('edit', record)">修改</text>
-          <text class="link danger" @tap.stop="emit('cancel', record)">取消</text>
+          <text class="link" @tap.stop="emit('edit', record.id)">修改</text>
+          <text class="link danger" @tap.stop="emit('cancel', record.id)">移除</text>
         </view>
         <view
           v-if="record.status === 'PURCHASED' && !record.stocked"
           class="btn btn-secondary btn-sm stock-btn"
-          @tap.stop="emit('stock', record)"
-        >去入库</view>
+          @tap.stop="emit('stock', record.id)"
+        >
+          去入库
+        </view>
       </view>
     </view>
   </view>
@@ -70,28 +84,40 @@ const emit = defineEmits<{
 <style scoped lang="scss">
 .restock-card {
   background: $card;
-  border-radius: $radius-card;
-  padding: 26rpx;
+  border: $border-card;
+  border-radius: 30rpx;
+  padding: 22rpx 24rpx;
   box-shadow: $shadow-card;
-  margin-bottom: 20rpx;
+  margin-bottom: 16rpx;
+  transition: opacity 0.18s ease, background 0.18s ease;
+}
+
+.restock-card.checked {
+  background: $surface-subtle;
 }
 
 .restock-top {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
+}
+
+.check-hit {
+  padding: 8rpx 18rpx 8rpx 0;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
 }
 
 .check {
-  width: 44rpx;
-  height: 44rpx;
+  width: 46rpx;
+  height: 46rpx;
   border-radius: 50%;
-  border: 2rpx solid $line;
-  margin-right: 20rpx;
-  margin-top: 4rpx;
+  border: 2rpx solid $ink3;
+  background: $card;
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-shrink: 0;
+  transition: all 0.15s ease;
 }
 
 .check.checked {
@@ -113,10 +139,16 @@ const emit = defineEmits<{
   font-size: 30rpx;
   font-weight: 600;
   color: $ink;
-  max-width: 320rpx;
+  max-width: 310rpx;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  transition: color 0.18s ease;
+}
+
+.restock-name.done {
+  text-decoration: line-through;
+  color: $ink3;
 }
 
 .source-tag {
@@ -124,6 +156,7 @@ const emit = defineEmits<{
   font-size: 20rpx;
   padding: 2rpx 10rpx;
   border-radius: 8rpx;
+  flex-shrink: 0;
 }
 
 .source-tag.auto {
@@ -132,28 +165,36 @@ const emit = defineEmits<{
 }
 
 .source-tag.manual {
-  background: #eef3fb;
+  background: $blue-l;
   color: $blue;
 }
 
 .restock-sub {
   display: block;
-  margin-top: 8rpx;
+  margin-top: 6rpx;
   font-size: 24rpx;
   color: $ink2;
 }
 
+.restock-price {
+  display: inline-block;
+  margin-top: 6rpx;
+  font-size: 22rpx;
+  font-weight: 600;
+  color: $terra;
+}
+
 .restock-note {
   display: block;
-  margin-top: 6rpx;
+  margin-top: 4rpx;
   font-size: 22rpx;
   color: $ink3;
 }
 
 .restock-time {
   display: block;
-  margin-top: 8rpx;
-  font-size: 22rpx;
+  margin-top: 6rpx;
+  font-size: 21rpx;
   color: $ink3;
 }
 
@@ -166,8 +207,12 @@ const emit = defineEmits<{
 }
 
 .state-text {
-  font-size: 24rpx;
-  color: $ink2;
+  font-size: 23rpx;
+  color: $ink3;
+}
+
+.state-text.stocked {
+  color: $green-d;
 }
 
 .side-actions {
@@ -176,9 +221,9 @@ const emit = defineEmits<{
 }
 
 .link {
-  font-size: 24rpx;
+  font-size: 23rpx;
   color: $green-d;
-  padding: 12rpx 8rpx;
+  padding: 10rpx 8rpx;
 }
 
 .link.danger {

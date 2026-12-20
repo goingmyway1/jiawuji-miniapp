@@ -31,6 +31,11 @@ export interface RestockCreatePayload {
   note?: string
 }
 
+export interface BatchRestockResult {
+  createdCount: number
+  skippedCount: number
+}
+
 export interface RestockUpdatePayload {
   quantity?: number
   purchasePrice?: number | null

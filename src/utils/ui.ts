@@ -4,6 +4,14 @@ export function toast(title: string, icon: 'none' | 'success' = 'none'): void {
   uni.showToast({ title, icon, duration: 2000 })
 }
 
+export function hapticLight(): void {
+  try {
+    uni.vibrateShort?.({ type: 'light' } as unknown as UniApp.VibrateShortOptions)
+  } catch {
+    // 忽略不支持震动的设备或 H5 环境
+  }
+}
+
 export function confirm(content: string, title = '提示', confirmText = '确定'): Promise<boolean> {
   return new Promise((resolve) => {
     uni.showModal({

@@ -15,7 +15,7 @@ const emit = defineEmits<{ (e: 'login'): void }>()
   <view class="gg-empty">
     <view class="gg-halo">
       <view class="gg-badge">
-        <uni-icons :type="icon" size="32" color="#218357" />
+        <uni-icons :type="icon" size="32" color="#226042" />
       </view>
     </view>
     <text class="gg-title">{{ title }}</text>
@@ -32,8 +32,8 @@ const emit = defineEmits<{ (e: 'login'): void }>()
   display: flex;
   flex-direction: column;
   align-items: center;
-  background: linear-gradient(180deg, #f6fcf9 0%, #ffffff 100%);
-  border: 1rpx solid rgba(47, 163, 107, 0.14);
+  background: linear-gradient(180deg, $surface-subtle 0%, $card 100%);
+  border: $border-card;
   border-radius: $radius-card;
   box-shadow: $shadow-card;
 }
@@ -52,8 +52,8 @@ const emit = defineEmits<{ (e: 'login'): void }>()
   width: 96rpx;
   height: 96rpx;
   border-radius: 50%;
-  background: #ffffff;
-  border: 2rpx solid rgba(47, 163, 107, 0.18);
+  background: $card;
+  border: $border-card;
   box-shadow: 0 6rpx 16rpx rgba(33, 131, 87, 0.08);
   display: flex;
   align-items: center;
@@ -82,8 +82,8 @@ const emit = defineEmits<{ (e: 'login'): void }>()
   height: 80rpx;
   padding: 0 72rpx;
   border-radius: $radius-pill;
-  background: linear-gradient(135deg, #35ad74 0%, #218357 100%);
-  color: #ffffff;
+  background: linear-gradient(135deg, $green 0%, $green-d 100%);
+  color: $card;
   font-size: 28rpx;
   font-weight: 600;
   display: flex;

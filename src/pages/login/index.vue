@@ -26,6 +26,12 @@ function toggleAgree(): void {
 }
 
 function backAfterLogin(): void {
+  const redirect = uni.getStorageSync('post_login_redirect') as string
+  if (redirect) {
+    uni.removeStorageSync('post_login_redirect')
+    uni.reLaunch({ url: redirect })
+    return
+  }
   if (getCurrentPages().length > 1) {
     uni.navigateBack()
     return
@@ -108,7 +114,7 @@ async function onLogin(): Promise<void> {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  background: linear-gradient(180deg, #e6f6ee 0%, $bg 46%, $bg 100%);
+  background: linear-gradient(180deg, $surface-subtle 0%, $bg 48%, $bg 100%);
 }
 
 .brand {
@@ -122,7 +128,7 @@ async function onLogin(): Promise<void> {
   width: 152rpx;
   height: 152rpx;
   border-radius: 48rpx;
-  box-shadow: 0 16rpx 40rpx rgba(47, 163, 107, 0.28);
+  box-shadow: $shadow-float;
 }
 
 .brand-name {

@@ -2,17 +2,22 @@
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { createFamily, joinFamily } from '@/api/family'
+import { applyLocationTemplate } from '@/api/location'
+import { useCatalogStore } from '@/stores/catalog'
 import { useUserStore } from '@/stores/user'
-import { FAMILY_ICON_OPTIONS } from '@/utils/constants'
+import { FAMILY_ICON_OPTIONS, SPACE_TEMPLATE_OPTIONS } from '@/utils/constants'
 import { toast, toastError } from '@/utils/ui'
 import { ensureLogin } from '@/utils/authGuard'
 import type { FamilyInfo } from '@/types/family'
 
 const user = useUserStore()
+const catalog = useCatalogStore()
 const tab = ref<'create' | 'join'>('create')
+const step = ref<'family' | 'template'>('family')
 const name = ref('')
 const iconKey = ref('house')
 const inviteCode = ref('')
+const templateKey = ref('couple_nest')
 const loading = ref(false)
 
 const canCreate = computed(() => name.value.trim().length > 0 && name.value.trim().length <= 32)
@@ -30,9 +35,13 @@ onLoad((query) => {
   }
 })
 
-function afterSuccess(family: FamilyInfo): void {
-  user.setFamily(family)
+function goHome(): void {
   uni.switchTab({ url: '/pages/home/index' })
+}
+
+function afterJoinSuccess(family: FamilyInfo): void {
+  user.setFamily(family)
+  goHome()
 }
 
 async function onCreate(): Promise<void> {
@@ -45,10 +54,27 @@ async function onCreate(): Promise<void> {
   loading.value = true
   try {
     const family = await createFamily({ name: name.value.trim(), iconKey: iconKey.value })
-    toast('家庭创建成功', 'success')
-    afterSuccess(family)
+    user.setFamily(family)
+    step.value = 'template'
   } catch (error) {
     toastError(error, '创建失败')
+  } finally {
+    loading.value = false
+  }
+}
+
+async function onApplyTemplate(): Promise<void> {
+  if (loading.value) {
+    return
+  }
+  loading.value = true
+  try {
+    const res = await applyLocationTemplate(templateKey.value, true)
+    catalog.markLocationsDirty()
+    toast(`已初始化 ${res.createdCount} 个收纳空间`, 'success')
+    setTimeout(goHome, 300)
+  } catch (error) {
+    toastError(error, '初始化模板失败')
   } finally {
     loading.value = false
   }
@@ -65,7 +91,7 @@ async function onJoin(): Promise<void> {
   try {
     const family = await joinFamily({ inviteCode: inviteCode.value.trim().toUpperCase() })
     toast('已加入家庭', 'success')
-    afterSuccess(family)
+    afterJoinSuccess(family)
   } catch (error) {
     toastError(error, '加入失败')
   } finally {
@@ -76,63 +102,95 @@ async function onJoin(): Promise<void> {
 
 <template>
   <view class="page setup-page">
-    <view class="tabs">
-      <view class="tab" :class="{ active: tab === 'create' }" @tap="tab = 'create'">创建家庭</view>
-      <view class="tab" :class="{ active: tab === 'join' }" @tap="tab = 'join'">加入家庭</view>
-    </view>
+    <template v-if="step === 'template'">
+      <view class="card panel">
+        <text class="step-kicker">家庭已创建 · 第 2 步</text>
+        <text class="panel-title">选一个户型，一键建好房间</text>
+        <text class="tpl-intro">不用从零手动建位置，选一个最接近的模板，10 秒生成房间、冰箱与常用柜子：</text>
 
-    <view v-if="tab === 'create'" class="card panel">
-      <text class="panel-title">给你的家起个名字</text>
-      <view class="form-item">
-        <text class="form-label required">家庭名称</text>
-        <input
-          v-model="name"
-          class="form-input"
-          placeholder="例如：我的小家"
-          placeholder-class="form-placeholder"
-          maxlength="32"
-        />
-      </view>
-      <text class="field-hint">{{ name.length }}/32</text>
-      <text class="panel-sub">选择家庭图标</text>
-      <view class="icon-grid">
         <view
-          v-for="option in FAMILY_ICON_OPTIONS"
-          :key="option.key"
-          class="icon-option"
-          :class="{ active: iconKey === option.key }"
-          @tap="iconKey = option.key"
+          v-for="tpl in SPACE_TEMPLATE_OPTIONS"
+          :key="tpl.key"
+          class="tpl-card"
+          :class="{ active: templateKey === tpl.key }"
+          @tap="templateKey = tpl.key"
         >
-          <view class="icon-circle">
-            <uni-icons :type="option.icon" size="24" color="#218357" />
+          <view class="tpl-head">
+            <text class="tpl-name">{{ tpl.title }}</text>
+            <text class="tpl-badge">{{ tpl.badge }}</text>
           </view>
-          <text class="icon-label">{{ option.label }}</text>
+          <text class="tpl-desc">{{ tpl.desc }}</text>
+          <view class="tpl-rooms">
+            <text v-for="room in tpl.roomsPreview" :key="room" class="tpl-room">{{ room }}</text>
+          </view>
         </view>
-      </view>
-      <view class="btn btn-primary submit" :class="{ disabled: !canCreate || loading }" @tap="onCreate">
-        {{ loading ? '创建中…' : '创建家庭' }}
-      </view>
-      <text class="panel-tip">创建后你将成为家庭创建者，并自动初始化常用分类</text>
-    </view>
 
-    <view v-else class="card panel">
-      <text class="panel-title">输入邀请码加入</text>
-      <view class="form-item">
-        <text class="form-label required">6 位邀请码</text>
-        <input
-          v-model="inviteCode"
-          class="form-input code-input"
-          placeholder="ABC123"
-          placeholder-class="form-placeholder"
-          maxlength="6"
-        />
+        <view class="btn btn-primary submit" :class="{ disabled: loading }" @tap="onApplyTemplate">
+          {{ loading ? '正在生成空间…' : '一键生成并进入首页' }}
+        </view>
+        <view class="btn btn-ghost skip-btn" @tap="goHome">跳过，稍后自己建</view>
       </view>
-      <text class="field-hint">邀请码不区分大小写，由家庭管理员提供</text>
-      <view class="btn btn-primary submit" :class="{ disabled: !canJoin || loading }" @tap="onJoin">
-        {{ loading ? '加入中…' : '加入家庭' }}
+    </template>
+
+    <template v-else>
+      <view class="tabs">
+        <view class="tab" :class="{ active: tab === 'create' }" @tap="tab = 'create'">创建家庭</view>
+        <view class="tab" :class="{ active: tab === 'join' }" @tap="tab = 'join'">加入家庭</view>
       </view>
-      <text class="panel-tip">如邀请码已过期，请联系家庭管理员刷新后重新获取</text>
-    </view>
+
+      <view v-if="tab === 'create'" class="card panel">
+        <text class="panel-title">给你的家起个名字</text>
+        <view class="form-item">
+          <text class="form-label required">家庭名称</text>
+          <input
+            v-model="name"
+            class="form-input"
+            placeholder="例如：我的小家"
+            placeholder-class="form-placeholder"
+            maxlength="32"
+          />
+        </view>
+        <text class="field-hint num-tabular">{{ name.length }}/32</text>
+        <text class="panel-sub">选择家庭图标</text>
+        <view class="icon-grid">
+          <view
+            v-for="option in FAMILY_ICON_OPTIONS"
+            :key="option.key"
+            class="icon-option"
+            :class="{ active: iconKey === option.key }"
+            @tap="iconKey = option.key"
+          >
+            <view class="icon-circle">
+              <uni-icons :type="option.icon" size="24" color="#226042" />
+            </view>
+            <text class="icon-label">{{ option.label }}</text>
+          </view>
+        </view>
+        <view class="btn btn-primary submit" :class="{ disabled: !canCreate || loading }" @tap="onCreate">
+          {{ loading ? '创建中…' : '下一步：选择空间模板' }}
+        </view>
+        <text class="panel-tip">创建后你将成为家庭创建者，并自动初始化常用分类</text>
+      </view>
+
+      <view v-else class="card panel">
+        <text class="panel-title">输入邀请码加入</text>
+        <view class="form-item">
+          <text class="form-label required">6 位邀请码</text>
+          <input
+            v-model="inviteCode"
+            class="form-input code-input"
+            placeholder="ABC123"
+            placeholder-class="form-placeholder"
+            maxlength="6"
+          />
+        </view>
+        <text class="field-hint">邀请码不区分大小写，由家庭管理员提供</text>
+        <view class="btn btn-primary submit" :class="{ disabled: !canJoin || loading }" @tap="onJoin">
+          {{ loading ? '加入中…' : '加入家庭' }}
+        </view>
+        <text class="panel-tip">如邀请码已过期，请联系家庭管理员刷新后重新获取</text>
+      </view>
+    </template>
   </view>
 </template>
 
@@ -144,6 +202,7 @@ async function onJoin(): Promise<void> {
 .tabs {
   display: flex;
   background: $card;
+  border: $border-card;
   border-radius: $radius-pill;
   padding: 8rpx;
   margin-bottom: 32rpx;
@@ -151,8 +210,8 @@ async function onJoin(): Promise<void> {
 
 .tab {
   flex: 1;
-  height: 80rpx;
-  line-height: 80rpx;
+  height: 76rpx;
+  line-height: 76rpx;
   text-align: center;
   font-size: 28rpx;
   color: $ink2;
@@ -161,12 +220,23 @@ async function onJoin(): Promise<void> {
 
 .tab.active {
   background: $green;
-  color: #ffffff;
+  color: $card;
   font-weight: 600;
 }
 
 .panel {
   padding: 36rpx 32rpx;
+}
+
+.step-kicker {
+  display: inline-block;
+  font-size: 21rpx;
+  font-weight: 600;
+  color: $terra;
+  background: $terra-l;
+  padding: 4rpx 16rpx;
+  border-radius: $radius-pill;
+  margin-bottom: 14rpx;
 }
 
 .panel-title {
@@ -175,6 +245,75 @@ async function onJoin(): Promise<void> {
   font-weight: 700;
   color: $ink;
   margin-bottom: 16rpx;
+}
+
+.tpl-intro {
+  display: block;
+  font-size: 24rpx;
+  color: $ink2;
+  line-height: 1.6;
+  margin-bottom: 24rpx;
+}
+
+.tpl-card {
+  padding: 22rpx 24rpx;
+  border-radius: 24rpx;
+  background: $surface-subtle;
+  border: 1.5px solid transparent;
+  margin-bottom: 16rpx;
+}
+
+.tpl-card.active {
+  background: $green-l;
+  border-color: $green;
+}
+
+.tpl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tpl-name {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: $ink;
+}
+
+.tpl-card.active .tpl-name {
+  color: $green-d;
+}
+
+.tpl-badge {
+  font-size: 20rpx;
+  font-weight: 600;
+  color: $terra;
+  background: $terra-l;
+  padding: 4rpx 14rpx;
+  border-radius: $radius-pill;
+}
+
+.tpl-desc {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 23rpx;
+  color: $ink2;
+  line-height: 1.5;
+}
+
+.tpl-rooms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  margin-top: 12rpx;
+}
+
+.tpl-room {
+  font-size: 21rpx;
+  padding: 4rpx 14rpx;
+  border-radius: 10rpx;
+  background: $card;
+  color: $ink2;
 }
 
 .panel-sub {
@@ -222,8 +361,8 @@ async function onJoin(): Promise<void> {
 .icon-circle {
   width: 88rpx;
   height: 88rpx;
-  border-radius: 50%;
-  background: $bg;
+  border-radius: 28rpx;
+  background: $surface-subtle;
   border: 2rpx solid transparent;
   display: flex;
   align-items: center;
@@ -242,6 +381,12 @@ async function onJoin(): Promise<void> {
 }
 
 .submit {
-  margin-top: 40rpx;
+  margin-top: 32rpx;
+}
+
+.skip-btn {
+  margin-top: 8rpx;
+  height: 76rpx;
+  font-size: 25rpx;
 }
 </style>

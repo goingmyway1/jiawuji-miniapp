@@ -1,28 +1,18 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { CATEGORY_ICON_MAP } from '@/utils/constants'
+import { getCategoryIconMeta } from '@/utils/svgIcons'
 
 const props = withDefaults(
-  defineProps<{ iconKey?: string; icon?: string; size?: 'sm' | 'md' | 'lg' }>(),
-  { iconKey: 'other', icon: '', size: 'md' }
+  defineProps<{ iconKey?: string; icon?: string; size?: 'xs' | 'sm' | 'md' | 'lg' }>(),
+  { iconKey: '', icon: '', size: 'md' }
 )
 
-const iconName = computed(() => props.icon || CATEGORY_ICON_MAP[props.iconKey] || 'more-filled')
-
-const iconSize = computed(() => {
-  if (props.size === 'sm') {
-    return 16
-  }
-  if (props.size === 'lg') {
-    return 28
-  }
-  return 20
-})
+const meta = computed(() => getCategoryIconMeta(props.iconKey || props.icon || 'other'))
 </script>
 
 <template>
-  <view class="cat-icon" :class="size">
-    <uni-icons :type="iconName" :size="iconSize" color="#218357" />
+  <view class="cat-icon" :class="size" :style="{ backgroundColor: meta.bg }">
+    <image class="cat-svg" :src="meta.uri" mode="aspectFit" />
   </view>
 </template>
 
@@ -31,23 +21,51 @@ const iconSize = computed(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: $green-l;
-  border-radius: 50%;
+  border-radius: 22rpx;
   flex-shrink: 0;
 }
 
+.xs {
+  width: 36rpx;
+  height: 36rpx;
+  border-radius: 12rpx;
+}
+
+.xs .cat-svg {
+  width: 22rpx;
+  height: 22rpx;
+}
+
 .sm {
-  width: 48rpx;
-  height: 48rpx;
+  width: 52rpx;
+  height: 52rpx;
+  border-radius: 16rpx;
+}
+
+.sm .cat-svg {
+  width: 30rpx;
+  height: 30rpx;
 }
 
 .md {
-  width: 64rpx;
-  height: 64rpx;
+  width: 76rpx;
+  height: 76rpx;
+  border-radius: 24rpx;
+}
+
+.md .cat-svg {
+  width: 44rpx;
+  height: 44rpx;
 }
 
 .lg {
-  width: 96rpx;
-  height: 96rpx;
+  width: 100rpx;
+  height: 100rpx;
+  border-radius: 30rpx;
+}
+
+.lg .cat-svg {
+  width: 56rpx;
+  height: 56rpx;
 }
 </style>

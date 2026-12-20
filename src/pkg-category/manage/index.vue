@@ -9,6 +9,7 @@ import { confirm, errorMessage, toast, toastError } from '@/utils/ui'
 import { useCatalogStore } from '@/stores/catalog'
 import FilterChips from '@/components/FilterChips.vue'
 import CategoryIcon from '@/components/CategoryIcon.vue'
+import LocationIcon from '@/components/LocationIcon.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import BottomSheet from '@/components/BottomSheet.vue'
 
@@ -164,7 +165,7 @@ onShow(load)
               <text class="cat-name">{{ category.name }}</text>
               <text v-if="category.isProtected" class="protect-tag">保护</text>
             </view>
-            <text class="cat-sub">{{ category.itemCount }} 件物品</text>
+            <text class="cat-sub num-tabular">{{ category.itemCount }} 件物品</text>
           </view>
           <view class="row-actions">
             <text class="row-link" @tap="openEdit(category.id)">编辑</text>
@@ -180,9 +181,7 @@ onShow(load)
           <text class="list-title">位置类型</text>
         </view>
         <view v-for="option in LOCATION_TYPE_OPTIONS" :key="option.value" class="type-row">
-          <view class="type-icon">
-            <uni-icons :type="option.icon" size="18" color="#218357" />
-          </view>
+          <location-icon :type="option.value" size="sm" />
           <text class="type-name">{{ option.label }}</text>
         </view>
         <text class="type-tip">位置的新增、编辑与删除请在「位置」页完成</text>
@@ -254,6 +253,7 @@ onShow(load)
 .list-add {
   font-size: 24rpx;
   color: $green-d;
+  font-weight: 600;
   padding: 12rpx 0 12rpx 20rpx;
 }
 
@@ -324,16 +324,6 @@ onShow(load)
 
 .type-row:last-child {
   border-bottom: none;
-}
-
-.type-icon {
-  width: 64rpx;
-  height: 64rpx;
-  border-radius: 50%;
-  background: $green-l;
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
 .type-name {

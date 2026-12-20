@@ -11,7 +11,9 @@ import type {
   ItemPayload,
   ItemQuery,
   ItemSummary,
+  OpenItemPayload,
   PageResult,
+  ReplaceItemPayload,
   UsagePayload
 } from '@/types/item'
 
@@ -39,6 +41,22 @@ export function createItem(payload: ItemPayload): Promise<ItemDetail> {
 
 export function updateItem(id: number, payload: ItemPayload): Promise<ItemDetail> {
   return request<ItemDetail>(`/items/${id}`, { method: 'PUT', data: payload })
+}
+
+export function markItemOpened(id: number, payload: OpenItemPayload = {}): Promise<ItemDetail> {
+  return request<ItemDetail>(`/items/${id}/open`, { method: 'POST', data: payload })
+}
+
+export function replaceItem(
+  id: number,
+  payload: ReplaceItemPayload = {},
+  key?: string
+): Promise<ItemDetail> {
+  return request<ItemDetail>(`/items/${id}/replace`, {
+    method: 'POST',
+    data: payload,
+    idempotencyKey: key
+  })
 }
 
 export function archiveItem(id: number): Promise<void> {

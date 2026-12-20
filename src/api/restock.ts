@@ -1,6 +1,7 @@
 import { request } from '@/utils/request'
 import { buildQuery } from './query'
 import type {
+  BatchRestockResult,
   PurchasePayload,
   PurchaseResult,
   RestockCreatePayload,
@@ -15,6 +16,13 @@ export function listRestock(status?: RestockStatus): Promise<RestockView[]> {
 
 export function createRestock(payload: RestockCreatePayload): Promise<RestockView> {
   return request<RestockView>('/restock', { method: 'POST', data: payload })
+}
+
+export function batchCreateRestock(items: RestockCreatePayload[]): Promise<BatchRestockResult> {
+  return request<BatchRestockResult>('/restock/batch', {
+    method: 'POST',
+    data: { items }
+  })
 }
 
 export function updateRestock(id: number, payload: RestockUpdatePayload): Promise<RestockView> {

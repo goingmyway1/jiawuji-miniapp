@@ -374,7 +374,7 @@ onReachBottom(() => {
 
 .action-tag.warn {
   background: $amber-l;
-  color: #c9762a;
+  color: $amber;
 }
 
 .target-name {

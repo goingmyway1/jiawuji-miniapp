@@ -34,11 +34,21 @@ export interface ItemSummary {
   unit: string
   quantity: number
   minQuantity: number
+  targetQuantity?: number | null
+  defaultUsageAmount?: number
   stockState: StockState
   locationId: number | null
   locationName: string
   locationPath: string[]
   expiryDate: string | null
+  effectiveExpiryDate?: string | null
+  opened?: boolean
+  openedDate?: string | null
+  openedShelfDays?: number | null
+  enableReplaceAlert?: boolean
+  replaceCycleDays?: number | null
+  lastReplacedDate?: string | null
+  nextReplaceDate?: string | null
   status: ItemStatus
   updatedAt: string
 }
@@ -70,6 +80,11 @@ export interface ItemDetail extends ItemSummary {
   productionDate: string | null
   shelfLifeDays: number | null
   openedDate: string | null
+  openedShelfDays: number | null
+  enableReplaceAlert: boolean
+  replaceCycleDays: number | null
+  lastReplacedDate: string | null
+  nextReplaceDate: string | null
   recentLogs: ItemLog[]
   createdBy: number
   createdAt: string
@@ -94,8 +109,22 @@ export interface ItemPayload {
   shelfLifeDays?: number | null
   expiryDate?: string | null
   openedDate?: string | null
+  openedShelfDays?: number | null
+  enableReplaceAlert?: boolean
+  replaceCycleDays?: number | null
+  lastReplacedDate?: string | null
   initialQuantity?: number
   locationId?: number | null
+}
+
+export interface OpenItemPayload {
+  openedDate?: string | null
+  openedShelfDays?: number | null
+}
+
+export interface ReplaceItemPayload {
+  replacedDate?: string | null
+  deductStock?: boolean
 }
 
 export interface ItemQuery {

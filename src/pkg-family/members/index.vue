@@ -268,7 +268,7 @@ onShow(load)
 
 .role-tag.admin {
   color: $blue;
-  background: #eef3fb;
+  background: $blue-l;
 }
 
 .self-tag {
@@ -304,8 +304,8 @@ onShow(load)
 
 .danger-btn {
   color: $red;
-  background: #fdecec;
-  border: 1px solid #f6c9c9;
+  background: $red-l;
+  border: 1px solid $line;
 }
 
 .manage-tip {

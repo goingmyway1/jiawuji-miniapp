@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { refreshInviteCode, updateFamily } from '@/api/family'
+import { useRestockStore } from '@/stores/restock'
 import { useUserStore } from '@/stores/user'
 import { ApiError } from '@/utils/request'
 import { FAMILY_ICON_OPTIONS, familyIcon } from '@/utils/constants'
@@ -13,6 +14,7 @@ import GuestGuide from '@/components/GuestGuide.vue'
 import NicknameSheet from '@/components/NicknameSheet.vue'
 
 const user = useUserStore()
+const restockStore = useRestockStore()
 // 自定义导航栏：背景图铺到屏幕顶部，内容需避开状态栏
 const statusBarHeight = getWindowMetrics().statusBarHeight
 const loading = ref(true)
@@ -42,6 +44,7 @@ interface MenuEntry {
 
 const menus = computed<MenuEntry[]>(() => {
   const entries: MenuEntry[] = [
+    { key: 'checklists', label: '常备清单自检', icon: 'checkbox-filled', action: goChecklists },
     { key: 'invite', label: '邀请成员', icon: 'paperplane-filled', action: goInvite },
     { key: 'members', label: '家庭成员', icon: 'staff-filled', action: goMembers },
     { key: 'category', label: '分类管理', icon: 'list', action: goCategories }
@@ -65,6 +68,7 @@ const menus = computed<MenuEntry[]>(() => {
 })
 
 async function load(): Promise<void> {
+  restockStore.syncTabBarBadge()
   if (!user.isLoggedIn) {
     loading.value = false
     return
@@ -93,6 +97,10 @@ async function load(): Promise<void> {
 
 function goLogin(): void {
   uni.navigateTo({ url: '/pages/login/index?from=guard' })
+}
+
+function goChecklists(): void {
+  uni.navigateTo({ url: '/pkg-family/checklists/index' })
 }
 
 function goAgreement(): void {
@@ -215,101 +223,106 @@ onShow(load)
   <view class="page family-page" :style="{ paddingTop: `${statusBarHeight + 8}px` }">
     <view class="bg-hero">
       <image class="bg-hero-img" src="/static/bg/family-bg.jpg" mode="widthFix" />
+      <view class="bg-hero-warm" />
       <view class="bg-hero-fade" />
     </view>
     <view class="family-content">
-    <guest-guide
-      v-if="!user.isLoggedIn"
-      icon="person-filled"
-      title="登录后管理你的家庭"
-      desc="创建或加入家庭，和家人一起记录物品和库存"
-      @login="goLogin"
-    />
-    <view v-else-if="loading" class="loading-tip">加载中…</view>
-    <error-state v-else-if="error" :message="error" @retry="load" />
-    <template v-else-if="family">
-      <view class="profile-row" @tap="openNickname">
-        <view class="profile-avatar">
-          <uni-icons type="person-filled" size="24" color="#2fa36b" />
-        </view>
-        <view class="profile-main">
-          <view class="profile-name-row">
-            <text class="profile-name">{{ user.user?.nickname || '设置昵称' }}</text>
-            <uni-icons type="right" size="16" color="#9aa9a1" />
+      <guest-guide
+        v-if="!user.isLoggedIn"
+        icon="person-filled"
+        title="登录后管理你的家庭"
+        desc="创建或加入家庭，和家人一起记录物品和库存"
+        @login="goLogin"
+      />
+      <view v-else-if="loading" class="loading-tip">加载中…</view>
+      <error-state v-else-if="error" :message="error" @retry="load" />
+      <template v-else-if="family">
+        <view class="profile-row" @tap="openNickname">
+          <view class="profile-avatar">
+            <uni-icons type="person-filled" size="24" color="#2f7d57" />
           </view>
-          <text class="profile-sub">家庭成员会看到这个昵称</text>
+          <view class="profile-main">
+            <view class="profile-name-row">
+              <text class="profile-name">{{ user.user?.nickname || '设置昵称' }}</text>
+              <uni-icons type="right" size="16" color="#9c9488" />
+            </view>
+            <text class="profile-sub">家庭成员会看到这个昵称</text>
+          </view>
         </view>
-      </view>
 
-      <view class="family-card card" @tap="goMembers">
-        <view class="family-icon">
-          <uni-icons :type="familyIcon(family.iconKey)" size="26" color="#218357" />
+        <view class="family-card card" @tap="goMembers">
+          <view class="family-icon">
+            <uni-icons :type="familyIcon(family.iconKey)" size="26" color="#226042" />
+          </view>
+          <view class="family-main">
+            <text class="family-title">{{ family.name }}</text>
+            <text class="family-sub num-tabular">共 {{ family.memberCount }} 位家庭成员 · 点击管理</text>
+          </view>
+          <uni-icons type="right" size="16" color="#9c9488" />
         </view>
-        <view class="family-main">
-          <text class="family-title">我的家庭</text>
-          <text class="family-sub">{{ family.name }} · {{ family.memberCount }} 位成员</text>
-        </view>
-        <uni-icons type="right" size="16" color="#9aa9a1" />
-      </view>
 
-      <view class="invite-card card">
-        <view class="invite-head">
-          <text class="invite-title">家庭邀请码</text>
-          <text class="invite-expire">有效期至 {{ formatDate(family.inviteCodeExpireAt) }}</text>
+        <view class="invite-card card">
+          <view class="invite-head">
+            <text class="invite-title">家庭邀请码</text>
+            <text class="invite-expire num-tabular">有效期至 {{ formatDate(family.inviteCodeExpireAt) }}</text>
+          </view>
+          <view class="invite-code-row">
+            <text class="invite-code num-tabular">{{ maskedCode }}</text>
+            <view class="copy-pill" @tap="copyCode">复制</view>
+          </view>
+          <view v-if="user.canManage" class="invite-refresh">
+            <text class="link" @tap="onRefreshCode">刷新邀请码</text>
+          </view>
+          <text class="invite-tip">分享给家人，对方输入邀请码即可加入同一个家</text>
         </view>
-        <view class="invite-code-row">
-          <text class="invite-code">{{ maskedCode }}</text>
-          <view class="copy-pill" @tap="copyCode">复制</view>
-        </view>
-        <view v-if="user.canManage" class="invite-refresh">
-          <text class="link" @tap="onRefreshCode">刷新邀请码</text>
-        </view>
-        <text class="invite-tip">分享给家人，对方输入邀请码即可加入</text>
-      </view>
 
-      <view class="menu-card card">
-        <view v-for="entry in menus" :key="entry.key" class="menu-row" @tap="entry.action()">
-          <view class="menu-icon">
-            <uni-icons :type="entry.icon" size="18" color="#218357" />
+        <view class="menu-card card">
+          <view v-for="entry in menus" :key="entry.key" class="menu-row" @tap="entry.action()">
+            <view class="menu-icon" :class="{ terra: entry.key === 'checklists' }">
+              <uni-icons
+                :type="entry.icon"
+                size="18"
+                :color="entry.key === 'checklists' ? '#c8663e' : '#226042'"
+              />
+            </view>
+            <text class="menu-label">{{ entry.label }}</text>
+            <uni-icons type="right" size="16" color="#9c9488" />
           </view>
-          <text class="menu-label">{{ entry.label }}</text>
-          <uni-icons type="right" size="16" color="#9aa9a1" />
         </view>
-      </view>
 
-      <view class="menu-card card">
-        <view class="menu-row" @tap="goAgreement">
-          <view class="menu-icon">
-            <uni-icons type="paperclip" size="18" color="#218357" />
+        <view class="menu-card card">
+          <view class="menu-row" @tap="goAgreement">
+            <view class="menu-icon">
+              <uni-icons type="paperclip" size="18" color="#226042" />
+            </view>
+            <text class="menu-label">用户协议</text>
+            <uni-icons type="right" size="16" color="#9c9488" />
           </view>
-          <text class="menu-label">用户协议</text>
-          <uni-icons type="right" size="16" color="#9aa9a1" />
-        </view>
-        <view class="menu-row" @tap="goPrivacy">
-          <view class="menu-icon">
-            <uni-icons type="locked-filled" size="18" color="#218357" />
+          <view class="menu-row" @tap="goPrivacy">
+            <view class="menu-icon">
+              <uni-icons type="locked-filled" size="18" color="#226042" />
+            </view>
+            <text class="menu-label">隐私政策</text>
+            <uni-icons type="right" size="16" color="#9c9488" />
           </view>
-          <text class="menu-label">隐私政策</text>
-          <uni-icons type="right" size="16" color="#9aa9a1" />
-        </view>
-        <view class="menu-row" @tap="goAccount">
-          <view class="menu-icon">
-            <uni-icons type="person-filled" size="18" color="#218357" />
+          <view class="menu-row" @tap="goAccount">
+            <view class="menu-icon">
+              <uni-icons type="person-filled" size="18" color="#226042" />
+            </view>
+            <text class="menu-label">账号与隐私</text>
+            <uni-icons type="right" size="16" color="#9c9488" />
           </view>
-          <text class="menu-label">账号与隐私</text>
-          <uni-icons type="right" size="16" color="#9aa9a1" />
-        </view>
-        <view class="menu-row" @tap="onLogout">
-          <view class="menu-icon">
-            <uni-icons type="undo-filled" size="18" color="#d05a5a" />
+          <view class="menu-row" @tap="onLogout">
+            <view class="menu-icon danger">
+              <uni-icons type="undo-filled" size="18" color="#d9534f" />
+            </view>
+            <text class="menu-label danger">退出登录</text>
+            <uni-icons type="right" size="16" color="#9c9488" />
           </view>
-          <text class="menu-label danger">退出登录</text>
-          <uni-icons type="right" size="16" color="#9aa9a1" />
         </view>
-      </view>
 
-      <text class="version-tip">物有所家 · 家庭物品管理</text>
-    </template>
+        <text class="version-tip">物有所家 · 家庭物品管理</text>
+      </template>
     </view>
 
     <nickname-sheet v-model:visible="nicknameVisible" :initial="user.user?.nickname" />
@@ -329,7 +342,7 @@ onShow(load)
             <uni-icons
               :type="option.icon"
               size="22"
-              :color="familyIconKey === option.key ? '#218357' : '#9aa9a1'"
+              :color="familyIconKey === option.key ? '#226042' : '#9c9488'"
             />
             <text class="icon-label">{{ option.label }}</text>
           </view>
@@ -363,6 +376,13 @@ onShow(load)
 .bg-hero-img {
   display: block;
   width: 100%;
+  opacity: 0.72;
+}
+
+.bg-hero-warm {
+  position: absolute;
+  inset: 0;
+  background: rgba(250, 247, 242, 0.36);
 }
 
 .bg-hero-fade {
@@ -370,8 +390,8 @@ onShow(load)
   left: 0;
   right: 0;
   bottom: 0;
-  height: 200rpx;
-  background: linear-gradient(180deg, rgba(241, 250, 245, 0), #f1faf5 92%);
+  height: 220rpx;
+  background: linear-gradient(180deg, rgba(250, 247, 242, 0), $bg 90%);
 }
 
 .family-content {
@@ -401,9 +421,10 @@ onShow(load)
 .profile-avatar {
   width: 96rpx;
   height: 96rpx;
-  border-radius: 50%;
-  background: #ffffff;
-  box-shadow: 0 4rpx 16rpx rgba(28, 74, 54, 0.08);
+  border-radius: 30rpx;
+  background: $card;
+  border: $border-card;
+  box-shadow: $shadow-card;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -441,7 +462,7 @@ onShow(load)
 .family-icon {
   width: 88rpx;
   height: 88rpx;
-  border-radius: 50%;
+  border-radius: 28rpx;
   background: $green-l;
   display: flex;
   align-items: center;
@@ -514,6 +535,7 @@ onShow(load)
   border: 1.5rpx solid $green;
   color: $green-d;
   font-size: 26rpx;
+  font-weight: 600;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -562,11 +584,19 @@ onShow(load)
 .menu-icon {
   width: 56rpx;
   height: 56rpx;
-  border-radius: 50%;
+  border-radius: 18rpx;
   background: $green-l;
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.menu-icon.terra {
+  background: $terra-l;
+}
+
+.menu-icon.danger {
+  background: $red-l;
 }
 
 .menu-label {
@@ -594,7 +624,7 @@ onShow(load)
   right: 0;
   top: 0;
   bottom: 0;
-  background: rgba(16, 38, 28, 0.42);
+  background: rgba(39, 36, 31, 0.42);
   display: flex;
   align-items: flex-end;
   z-index: 20;
@@ -618,7 +648,7 @@ onShow(load)
 .edit-input {
   height: 88rpx;
   padding: 0 24rpx;
-  background: $bg;
+  background: $surface-subtle;
   border-radius: 20rpx;
   font-size: 28rpx;
   color: $ink;

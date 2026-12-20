@@ -136,7 +136,7 @@ onShow(() => {
           >
             <view class="pick-item">
               <text>{{ overview.selectedItemName || '选择物品' }}</text>
-              <uni-icons type="down" size="12" color="#218357" />
+              <uni-icons type="down" size="12" color="#226042" />
             </view>
           </picker>
         </view>
@@ -204,7 +204,7 @@ onShow(() => {
 
 .segment.active {
   background: $green;
-  color: #fff;
+  color: $card;
   font-weight: 600;
 }
 
@@ -338,7 +338,7 @@ onShow(() => {
 .bar {
   width: 28rpx;
   border-radius: 8rpx 8rpx 0 0;
-  background: linear-gradient(180deg, #5dbf8b, #218357);
+  background: linear-gradient(180deg, $green, $green-d);
   position: relative;
 }
 
@@ -419,6 +419,6 @@ onShow(() => {
 .rank-fill {
   height: 100%;
   border-radius: 6rpx;
-  background: linear-gradient(90deg, #8fd7ae, #218357);
+  background: linear-gradient(90deg, $green, $green-d);
 }
 </style>

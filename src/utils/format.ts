@@ -61,25 +61,109 @@ export function daysUntil(value: string | null | undefined): number | null {
 }
 
 export interface ExpiryInfo {
-  state: 'none' | 'soon' | 'expired'
+  state: 'none' | 'soon' | 'expired' | 'opened'
+  text: string
+  days: number | null
+}
+
+/** 计算最终生效到期日：min(到期日, 开封日 + 开封有效天数) */
+export function computeEffectiveExpiryDate(
+  expiryDate?: string | null,
+  openedDate?: string | null,
+  openedShelfDays?: number | null
+): { effectiveDate: string | null; byPao: boolean } {
+  const paoDate =
+    openedDate && openedShelfDays && openedShelfDays > 0
+      ? dayjs(openedDate).add(openedShelfDays, 'day').format('YYYY-MM-DD')
+      : null
+  if (expiryDate && paoDate) {
+    const paoEarlier = dayjs(paoDate).isBefore(dayjs(expiryDate), 'day')
+    return {
+      effectiveDate: paoEarlier ? paoDate : expiryDate,
+      byPao: paoEarlier
+    }
+  }
+  if (paoDate) {
+    return { effectiveDate: paoDate, byPao: true }
+  }
+  return { effectiveDate: expiryDate || null, byPao: false }
+}
+
+export function expiryInfo(
+  value: string | null | undefined,
+  openedDate?: string | null,
+  openedShelfDays?: number | null
+): ExpiryInfo {
+  const { effectiveDate, byPao } = computeEffectiveExpiryDate(value, openedDate, openedShelfDays)
+  const days = daysUntil(effectiveDate)
+  const prefix = openedDate ? '已开封 · ' : ''
+  if (days === null) {
+    if (openedDate) {
+      return { state: 'opened', text: '已开封', days: null }
+    }
+    return { state: 'none', text: '', days: null }
+  }
+  if (days < 0) {
+    return { state: 'expired', text: byPao ? '开封已超期' : '已过期', days }
+  }
+  if (days === 0) {
+    return { state: 'soon', text: `${prefix}今天到期`, days: 0 }
+  }
+  if (days <= 30) {
+    return { state: byPao ? 'opened' : 'soon', text: `${prefix}剩${days}天`, days }
+  }
+  if (openedDate && byPao) {
+    return { state: 'opened', text: `已开封 · 剩${days}天`, days }
+  }
+  return { state: 'none', text: '', days }
+}
+
+export interface ReplaceCycleInfo {
+  active: boolean
+  nextDate: string
+  daysLeft: number
+  ratio: number
+  overdue: boolean
+  dueSoon: boolean
   text: string
 }
 
-export function expiryInfo(value: string | null | undefined): ExpiryInfo {
-  const days = daysUntil(value)
-  if (days === null) {
-    return { state: 'none', text: '' }
+export function replaceCycleInfo(
+  enableReplaceAlert?: boolean,
+  lastReplacedDate?: string | null,
+  replaceCycleDays?: number | null
+): ReplaceCycleInfo {
+  if (!enableReplaceAlert || !lastReplacedDate || !replaceCycleDays || replaceCycleDays <= 0) {
+    return {
+      active: false,
+      nextDate: '',
+      daysLeft: 0,
+      ratio: 0,
+      overdue: false,
+      dueSoon: false,
+      text: ''
+    }
   }
-  if (days < 0) {
-    return { state: 'expired', text: '已过期' }
+  const nextDate = dayjs(lastReplacedDate).add(replaceCycleDays, 'day').format('YYYY-MM-DD')
+  const daysLeft = daysUntil(nextDate) ?? 0
+  const elapsed = Math.max(0, replaceCycleDays - daysLeft)
+  const ratio = Math.min(100, Math.max(4, Math.round((elapsed / replaceCycleDays) * 100)))
+  const overdue = daysLeft < 0
+  const dueSoon = daysLeft >= 0 && daysLeft <= 5
+  const text = overdue
+    ? `已超换新期 ${Math.abs(daysLeft)} 天`
+    : daysLeft === 0
+      ? '今天建议换新'
+      : `距下次换新剩 ${daysLeft} 天`
+  return {
+    active: true,
+    nextDate,
+    daysLeft,
+    ratio,
+    overdue,
+    dueSoon,
+    text
   }
-  if (days === 0) {
-    return { state: 'soon', text: '今天到期' }
-  }
-  if (days <= 30) {
-    return { state: 'soon', text: `${days}天后到期` }
-  }
-  return { state: 'none', text: '' }
 }
 
 /** 计数单位取整，重量单位最多 3 位小数 */
