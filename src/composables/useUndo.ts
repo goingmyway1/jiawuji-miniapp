@@ -1,6 +1,7 @@
 import { reactive, onUnmounted } from 'vue'
 import { ApiError } from '@/utils/request'
 import { toast, toastError } from '@/utils/ui'
+import { idempotencyKey } from '@/utils/idempotency'
 import { undoUsage } from '@/api/item'
 
 export interface UndoState {
@@ -17,6 +18,8 @@ export function useUndo(onUndone?: () => void) {
     logId: 0,
     message: ''
   })
+  let key = ''
+  const pending = new Set<number>()
   let timer: ReturnType<typeof setTimeout> | null = null
 
   function clearTimer(): void {
@@ -33,6 +36,7 @@ export function useUndo(onUndone?: () => void) {
 
   function show(payload: { itemId: number; logId: number; message: string }): void {
     clearTimer()
+    key = idempotencyKey()
     state.itemId = payload.itemId
     state.logId = payload.logId
     state.message = payload.message
@@ -43,22 +47,25 @@ export function useUndo(onUndone?: () => void) {
   }
 
   async function undo(): Promise<void> {
-    if (!state.visible || !state.itemId) {
+    if (!state.visible || !state.itemId || pending.has(state.logId)) {
       return
     }
     const { itemId, logId } = state
+    pending.add(logId)
     try {
-      await undoUsage(itemId, logId)
+      await undoUsage(itemId, logId, key)
       toast('已撤销', 'success')
-      hide()
+      if (logId === state.logId) hide()
       onUndone?.()
     } catch (error) {
       if (error instanceof ApiError && error.code === 13003) {
-        hide()
+        if (logId === state.logId) hide()
         toast('撤销已超时')
         return
       }
       toastError(error, '撤销失败')
+    } finally {
+      pending.delete(logId)
     }
   }
 

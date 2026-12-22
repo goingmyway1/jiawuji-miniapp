@@ -68,7 +68,11 @@ const replaceVisible = ref(false)
 const deductSpare = ref(false)
 const replaceSaving = ref(false)
 
-const { state: undoState, show: showUndo, undo } = useUndo(reload)
+const { state: undoState, show: showUndo, undo } = useUndo(() => {
+  catalog.markItemsDirty()
+  restockStore.refreshPendingCount()
+  reload()
+})
 
 const categoryKey = computed(() => {
   if (!detail.value) {

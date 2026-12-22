@@ -1,9 +1,26 @@
 import { defineStore } from 'pinia'
-import { ApiError, request } from '@/utils/request'
+import { HOME_CACHE_KEY } from '@/utils/homeCache'
+import { useCatalogStore } from './catalog'
+import { useRestockStore } from './restock'
+import { ApiError, invalidateSessionRequests, request } from '@/utils/request'
 import { login as loginApi, getProfile, updateProfile } from '@/api/auth'
 import type { FamilyInfo, UserInfo } from '@/types/family'
 
 export type { FamilyInfo, UserInfo }
+
+function clearFamilyCache(): void {
+  invalidateSessionRequests()
+  const catalog = useCatalogStore()
+  catalog.$reset()
+  catalog.markLocationsDirty()
+  catalog.markItemsDirty()
+  const restock = useRestockStore()
+  restock.$reset()
+  restock.syncTabBarBadge()
+  uni.removeStorageSync(HOME_CACHE_KEY)
+  uni.removeStorageSync('items_pending_filter')
+  uni.removeStorageSync('recent_location_ids')
+}
 
 function wxLogin(): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -31,6 +48,7 @@ export const useUserStore = defineStore('user', {
     async login(): Promise<void> {
       const code = await wxLogin()
       const data = await loginApi(code)
+      this.clearFamily()
       this.token = data.token
       this.user = data.user
       uni.setStorageSync('token', data.token)
@@ -49,27 +67,30 @@ export const useUserStore = defineStore('user', {
       this.user = { id: profile.id, nickname: profile.nickname, avatar: this.user?.avatar || '' }
       return profile.nickname
     },
-    async loadFamily(): Promise<FamilyInfo | null> {      try {
-        this.family = await request<FamilyInfo>('/families/current')
+    async loadFamily(): Promise<FamilyInfo | null> {
+      try {
+        this.setFamily(await request<FamilyInfo>('/families/current'))
         return this.family
       } catch (error) {
         if (error instanceof ApiError && error.code === 11002) {
-          this.family = null
+          if (this.family) this.clearFamily()
           return null
         }
         throw error
       }
     },
     setFamily(family: FamilyInfo): void {
+      if (this.family && this.family.id !== family.id) clearFamilyCache()
       this.family = family
     },
     clearFamily(): void {
+      clearFamilyCache()
       this.family = null
     },
     logout(): void {
       this.token = ''
       this.user = null
-      this.family = null
+      this.clearFamily()
       uni.removeStorageSync('token')
     }
   }

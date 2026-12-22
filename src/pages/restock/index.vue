@@ -49,6 +49,7 @@ const posterVisible = ref(false)
 const purchasing = ref(false)
 const editingRecord = ref<RestockView | null>(null)
 let loadedOnce = false
+let loadSequence = 0
 
 const tabOptions: { label: string; value: RestockStatus }[] = [
   { label: '待购买', value: 'PENDING' },
@@ -121,6 +122,7 @@ async function loadItemCategories(): Promise<void> {
 }
 
 async function load(): Promise<void> {
+  const sequence = ++loadSequence
   if (!user.isLoggedIn) {
     loading.value = false
     return
@@ -128,7 +130,9 @@ async function load(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
-    list.value = await listRestock(tab.value)
+    const records = await listRestock(tab.value)
+    if (sequence !== loadSequence) return
+    list.value = records
     if (tab.value === 'PENDING') {
       restockStore.pendingCount = list.value.length
       restockStore.syncTabBarBadge()
@@ -144,13 +148,16 @@ async function load(): Promise<void> {
       loadItemCategories()
     }
   } catch (err) {
-    error.value = errorMessage(err)
+    if (sequence === loadSequence) error.value = errorMessage(err)
   } finally {
-    loading.value = false
+    if (sequence === loadSequence) loading.value = false
   }
 }
 
 function onTabChange(value: string | number): void {
+  if (tab.value === value) return
+  list.value = []
+  loadedOnce = false
   tab.value = value as RestockStatus
   selectedIds.value = []
   load()
@@ -391,6 +398,7 @@ onPullDownRefresh(async () => {
       <restock-add-sheet v-model:visible="editVisible" :record="editingRecord" @done="onAdded" />
       <purchase-sheet v-model:visible="purchasing" :records="selectedRecords" @done="onPurchased" />
       <restock-poster-sheet
+        v-if="posterVisible"
         v-model:visible="posterVisible"
         :family-name="user.family?.name || '我的家'"
         :items="list"

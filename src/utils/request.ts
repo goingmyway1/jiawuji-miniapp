@@ -34,6 +34,12 @@ if (import.meta.env.PROD && (!BASE_URL.startsWith('https://') || BASE_URL.includ
 }
 
 let loginRedirecting = false
+let sessionVersion = 0
+
+/** 家庭或账号切换后，旧请求不能回填缓存或清除新登录态。 */
+export function invalidateSessionRequests(): void {
+  sessionVersion++
+}
 
 function redirectToLogin(): void {
   uni.removeStorageSync('token')
@@ -47,7 +53,8 @@ function redirectToLogin(): void {
     return
   }
   loginRedirecting = true
-  uni.navigateTo({
+  // 登录失效后移除旧页面栈，避免其他账号返回到上个家庭的详情页。
+  uni.reLaunch({
     url: '/pages/login/index?from=auth',
     complete: () => {
       setTimeout(() => {
@@ -59,6 +66,7 @@ function redirectToLogin(): void {
 
 export function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   return new Promise<T>((resolve, reject) => {
+    const version = sessionVersion
     const token = uni.getStorageSync('token') as string
     const header: Record<string, string> = { 'Content-Type': 'application/json' }
     if (options.auth !== false && token) {
@@ -74,6 +82,10 @@ export function request<T>(path: string, options: RequestOptions = {}): Promise<
       data: options.data,
       header,
       success: (res) => {
+        if (version !== sessionVersion) {
+          reject(new ApiError(-2, '登录或家庭信息已更新'))
+          return
+        }
         const body = res.data as ApiResult<T> | undefined
         if (res.statusCode === 401 || (body && body.code === 11001)) {
           redirectToLogin()

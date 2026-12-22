@@ -12,21 +12,26 @@ export function usePagination<T>(fetcher: (page: number, size: number) => Promis
   const error = ref('')
   const hasMore = computed(() => list.value.length < total.value)
 
+  let generation = 0
+
   async function load(reset = false): Promise<void> {
-    if (loading.value) {
+    if (!reset && loading.value) {
       return
     }
     if (!reset && inited.value && !hasMore.value) {
       return
     }
+    const current = ++generation
     if (reset) {
+      list.value = []
       page.value = 1
       total.value = 0
-      error.value = ''
     }
+    error.value = ''
     loading.value = true
     try {
       const result = await fetcher(page.value, size)
+      if (current !== generation) return
       if (reset) {
         list.value = result.list
       } else {
@@ -36,9 +41,9 @@ export function usePagination<T>(fetcher: (page: number, size: number) => Promis
       inited.value = true
       page.value += 1
     } catch (err) {
-      error.value = errorMessage(err)
+      if (current === generation) error.value = errorMessage(err)
     } finally {
-      loading.value = false
+      if (current === generation) loading.value = false
     }
   }
 
@@ -54,6 +59,8 @@ export function usePagination<T>(fetcher: (page: number, size: number) => Promis
   }
 
   function reset(): void {
+    generation++
+    loading.value = false
     list.value = []
     page.value = 1
     total.value = 0

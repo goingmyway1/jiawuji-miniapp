@@ -1,20 +1,17 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { listItems } from '@/api/item'
-import { listActivities } from '@/api/activity'
-import { getUnreadCount } from '@/api/notification'
+import { useHome } from '@/composables/useHome'
 import { useUserStore } from '@/stores/user'
 import { useCatalogStore } from '@/stores/catalog'
-import { useRestockStore } from '@/stores/restock'
 import { loadFlatLocations } from '@/utils/locationTree'
-import { computeEffectiveExpiryDate, daysUntil, formatRelative, quantityText } from '@/utils/format'
+import { daysUntil, formatRelative, quantityText } from '@/utils/format'
 import { ACTIVITY_ACTION_TEXT, ACTIVITY_GROUP_TEXT, familyIcon } from '@/utils/constants'
 import { features } from '@/utils/features'
-import { errorMessage, getWindowMetrics } from '@/utils/ui'
+import { getWindowMetrics } from '@/utils/ui'
 import { ensureLogin } from '@/utils/authGuard'
 import { useUndo } from '@/composables/useUndo'
-import type { CommandResult, ItemSummary } from '@/types/item'
+import type { CommandResult } from '@/types/item'
 import type { FlatLocation } from '@/types/location'
 import type { ActivityItem } from '@/types/activity'
 import ErrorState from '@/components/ErrorState.vue'
@@ -27,12 +24,11 @@ import GuestHome from '@/components/GuestHome.vue'
 
 const user = useUserStore()
 const catalog = useCatalogStore()
-const restockStore = useRestockStore()
+const { overview, counts, pageError, loading, activities, activityStatus, refresh } = useHome()
 const { state: undoState, show: showUndo, undo } = useUndo(refresh)
 
 const systemInfo = getWindowMetrics()
 const statusBarHeight = systemInfo.statusBarHeight
-const loading = ref(true)
 
 interface MenuRect {
   width?: number
@@ -50,23 +46,29 @@ const bellMarginTop = hasMenuButton
   ? `${Math.max(((menuRect.height || 0) - (72 * systemInfo.windowWidth) / 750) / 2, 0)}px`
   : ''
 
-const pageError = ref('')
 const searchQuery = ref('')
 const flatLocations = ref<FlatLocation[]>([])
-const itemTotal = ref(0)
-const categoryCount = ref(0)
-const locationCount = ref(0)
-const locationLimited = ref(false)
-const lowCount = ref(0)
-const outCount = ref(0)
-const alertPreview = ref<{ name: string; tag: string }[]>([])
-const expiringCount = ref(0)
-const expiringPreview = ref<{ name: string; tag: string }[]>([])
+const itemTotal = computed(() => counts.value?.itemTotal ?? 0)
+const categoryCount = computed(() => counts.value?.categoryCount ?? 0)
+const locationCount = computed(() => counts.value?.locationCount ?? 0)
+const lowCount = computed(() => counts.value?.lowCount ?? 0)
+const outCount = computed(() => counts.value?.outCount ?? 0)
+const expiringCount = computed(() => counts.value?.expiringCount ?? 0)
+const unreadCount = computed(() => overview.value?.unreadCount ?? 0)
+const alertPreview = computed(() => (overview.value?.stock ?? []).map(item => ({
+  name: item.name,
+  tag: item.quantity <= 0 ? '缺货' : `剩${quantityText(item.quantity, item.unit)}`
+})))
+const expiringPreview = computed(() => (overview.value?.expiring ?? []).map(item => {
+  const days = daysUntil(item.effectiveExpiryDate)
+  return {
+    name: item.name,
+    tag: days === null ? '' : days < 0 ? '已过期' : days === 0 ? '今天到期' : `剩${days}天`
+  }
+}))
 const useVisible = ref(false)
 const inboundVisible = ref(false)
 const restockVisible = ref(false)
-const unreadCount = ref(0)
-const activities = ref<ActivityItem[]>([])
 
 const alertTotal = computed(() => lowCount.value + outCount.value)
 const allCalm = computed(() => itemTotal.value > 0 && alertTotal.value === 0 && expiringCount.value === 0)
@@ -89,127 +91,21 @@ const matchedLocations = computed<FlatLocation[]>(() => {
     .slice(0, 4)
 })
 
-let refreshing = false
-
-function itemEffectiveDays(item: ItemSummary): number | null {
-  const target =
-    item.effectiveExpiryDate ||
-    computeEffectiveExpiryDate(item.expiryDate, item.openedDate, item.openedShelfDays).effectiveDate
-  return daysUntil(target)
-}
-
-async function loadExpiring(): Promise<{ count: number; preview: { name: string; tag: string }[] }> {
-  const items: ItemSummary[] = []
-  let page = 1
-  let total = 0
-  do {
-    const result = await listItems({ sort: 'expiry', page, size: 100 })
-    total = result.total
-    items.push(...result.list)
-    page += 1
-  } while (items.length < total && page <= 3)
-  const expiring = items
-    .map((item) => ({ item, days: itemEffectiveDays(item) }))
-    .filter((entry): entry is { item: ItemSummary; days: number } => entry.days !== null && entry.days <= 30)
-    .sort((a, b) => a.days - b.days)
-  const preview = expiring.slice(0, 2).map(({ item, days }) => ({
-    name: item.name,
-    tag: days < 0 ? '已过期' : days === 0 ? '今天到期' : `剩${days}天`
-  }))
-  return { count: expiring.length, preview }
-}
-
-async function refresh(): Promise<void> {
-  restockStore.syncTabBarBadge()
-  if (refreshing) {
-    return
-  }
-  refreshing = true
-  if (itemTotal.value === 0) {
-    loading.value = true
-  }
-  pageError.value = ''
+// 搜索时才取位置树，连续输入期间只触发一次加载。
+watch(() => Boolean(searchQuery.value.trim()), async active => {
+  if (!active || !user.family) return
+  const familyId = user.family.id
   try {
-    if (!user.isLoggedIn) {
-      itemTotal.value = 0
-      categoryCount.value = 0
-      locationCount.value = 0
-      locationLimited.value = false
-      lowCount.value = 0
-      outCount.value = 0
-      expiringCount.value = 0
-      alertPreview.value = []
-      expiringPreview.value = []
-      unreadCount.value = 0
-      activities.value = []
-      flatLocations.value = []
-      return
-    }
-    user.loadProfile().catch(() => undefined)
-    const family = await user.loadFamily()
-    if (!family) {
-      uni.reLaunch({ url: '/pages/family-setup/index' })
-      return
-    }
-    const results = await Promise.allSettled([
-      listItems({ page: 1, size: 1 }),
-      catalog.loadCategories(),
-      loadFlatLocations(),
-      listItems({ status: 'LOW', page: 1, size: 1 }),
-      listItems({ status: 'OUT', page: 1, size: 1 }),
-      listItems({ sort: 'low', page: 1, size: 3 }),
-      loadExpiring(),
-      getUnreadCount(),
-      listActivities({ page: 1, size: 5 })
-    ])
-
-    const totalResult = results[0]
-    if (totalResult.status === 'fulfilled') {
-      itemTotal.value = totalResult.value.total
-    }
-    const categoryResult = results[1]
-    if (categoryResult.status === 'fulfilled') {
-      categoryCount.value = categoryResult.value.length
-    }
-    const locationResult = results[2]
-    if (locationResult.status === 'fulfilled') {
-      flatLocations.value = locationResult.value
-      locationCount.value = locationResult.value.length
-      locationLimited.value = locationResult.value.length >= 200
-    }
-    const lowResult = results[3]
-    const outResult = results[4]
-    lowCount.value = lowResult.status === 'fulfilled' ? lowResult.value.total : 0
-    outCount.value = outResult.status === 'fulfilled' ? outResult.value.total : 0
-    const namesResult = results[5]
-    if (namesResult.status === 'fulfilled') {
-      alertPreview.value = namesResult.value.list
-        .filter((it) => it.stockState === 'LOW' || it.stockState === 'OUT')
-        .slice(0, 2)
-        .map((it) => ({
-          name: it.name,
-          tag: it.stockState === 'OUT' ? '缺货' : `剩${quantityText(it.quantity, it.unit)}`
-        }))
-    } else {
-      alertPreview.value = []
-    }
-    const expiringResult = results[6]
-    if (expiringResult.status === 'fulfilled') {
-      expiringCount.value = expiringResult.value.count
-      expiringPreview.value = expiringResult.value.preview
-    }
-    const unreadResult = results[7]
-    unreadCount.value = unreadResult.status === 'fulfilled' ? unreadResult.value : 0
-    const activityResult = results[8]
-    activities.value = activityResult.status === 'fulfilled' ? activityResult.value.list : []
-    restockStore.refreshPendingCount()
-  } catch (error) {
-    pageError.value = errorMessage(error)
-  } finally {
-    loading.value = false
-    refreshing = false
+    const locations = await loadFlatLocations()
+    if (familyId === user.family?.id) flatLocations.value = locations
+  } catch {
+    flatLocations.value = []
   }
-}
+})
+watch(() => user.family?.id, () => {
+  searchQuery.value = ''
+  flatLocations.value = []
+})
 
 function submitGlobalSearch(): void {
   const kw = searchQuery.value.trim()
@@ -336,7 +232,6 @@ function goExpiringItems(): void {
 
 function onUseDone(result: CommandResult): void {
   catalog.markItemsDirty()
-  restockStore.refreshPendingCount()
   showUndo({
     itemId: result.itemId,
     logId: result.logId,
@@ -347,12 +242,10 @@ function onUseDone(result: CommandResult): void {
 
 function onInboundDone(): void {
   catalog.markItemsDirty()
-  restockStore.refreshPendingCount()
   refresh()
 }
 
 function onRestockDone(): void {
-  restockStore.refreshPendingCount()
   refresh()
 }
 
@@ -394,75 +287,76 @@ onShow(refresh)
     </view>
 
     <view class="page home-body">
-      <view v-if="loading" class="card skeleton-card">
-        <view class="skeleton-line wide" />
-        <view class="skeleton-line" />
-        <view class="skeleton-line short" />
-      </view>
-      <error-state v-else-if="pageError" :message="pageError" @retry="refresh" />
+      <guest-home v-if="!user.isLoggedIn" @login="goLogin" />
       <template v-else>
-        <guest-home v-if="!user.isLoggedIn" @login="goLogin" />
-        <template v-else>
-          <!-- 全局胶囊搜索框 -->
-          <view class="global-search-wrap">
-            <view class="global-search">
-              <uni-icons type="search" size="18" color="#9c9488" />
-              <input
-                v-model="searchQuery"
-                class="global-search-input"
-                confirm-type="search"
-                placeholder="搜物品或位置，如「保鲜膜」「吊柜」"
-                placeholder-class="form-placeholder"
-                @confirm="submitGlobalSearch"
-              />
-              <view v-if="searchQuery" class="search-clear" @tap="clearSearch">
-                <uni-icons type="clear" size="16" color="#9c9488" />
-              </view>
-              <view class="search-go" @tap="submitGlobalSearch">找物</view>
+        <!-- 全局胶囊搜索框 -->
+        <view class="global-search-wrap">
+          <view class="global-search">
+            <uni-icons type="search" size="18" color="#9c9488" />
+            <input
+              v-model="searchQuery"
+              class="global-search-input"
+              confirm-type="search"
+              placeholder="搜物品或位置，如「保鲜膜」「吊柜」"
+              placeholder-class="form-placeholder"
+              @confirm="submitGlobalSearch"
+            />
+            <view v-if="searchQuery" class="search-clear" @tap="clearSearch">
+              <uni-icons type="clear" size="16" color="#9c9488" />
             </view>
+            <view class="search-go" @tap="submitGlobalSearch">找物</view>
+          </view>
 
-            <!-- 实时位置与物品检索建议面板 -->
-            <view v-if="searchQuery.trim()" class="search-suggest card">
-              <view class="suggest-item primary" @tap="submitGlobalSearch">
-                <uni-icons type="search" size="16" color="#2f7d57" />
-                <text class="suggest-main">在全部物品中搜索「{{ searchQuery.trim() }}」</text>
+          <!-- 实时位置与物品检索建议面板 -->
+          <view v-if="searchQuery.trim()" class="search-suggest card">
+            <view class="suggest-item primary" @tap="submitGlobalSearch">
+              <uni-icons type="search" size="16" color="#2f7d57" />
+              <text class="suggest-main">在全部物品中搜索「{{ searchQuery.trim() }}」</text>
+              <uni-icons type="right" size="13" color="#9c9488" />
+            </view>
+            <template v-if="matchedLocations.length > 0">
+              <text class="suggest-group-label">匹配的收纳位置</text>
+              <view
+                v-for="loc in matchedLocations"
+                :key="loc.id"
+                class="suggest-item"
+                @tap="goLocationDetail(loc.id)"
+              >
+                <location-icon :type="loc.type" size="sm" />
+                <view class="suggest-loc-copy">
+                  <text class="suggest-loc-path">{{ loc.fullPath }}</text>
+                  <text class="suggest-loc-sub num-tabular">{{ loc.itemCount }} 件物品</text>
+                </view>
                 <uni-icons type="right" size="13" color="#9c9488" />
               </view>
-              <template v-if="matchedLocations.length > 0">
-                <text class="suggest-group-label">匹配的收纳位置</text>
-                <view
-                  v-for="loc in matchedLocations"
-                  :key="loc.id"
-                  class="suggest-item"
-                  @tap="goLocationDetail(loc.id)"
-                >
-                  <location-icon :type="loc.type" size="sm" />
-                  <view class="suggest-loc-copy">
-                    <text class="suggest-loc-path">{{ loc.fullPath }}</text>
-                    <text class="suggest-loc-sub num-tabular">{{ loc.itemCount }} 件物品</text>
-                  </view>
-                  <uni-icons type="right" size="13" color="#9c9488" />
-                </view>
-              </template>
-            </view>
+            </template>
           </view>
+        </view>
 
-          <!-- 家庭资产概览 -->
-          <view class="overview card">
-            <view class="stat" @tap="goItemsTab">
-              <text class="stat-num num-tabular">{{ itemTotal }}</text>
-              <text class="stat-label">物品种类</text>
-            </view>
-            <view class="stat" @tap="goCategories">
-              <text class="stat-num num-tabular">{{ categoryCount }}</text>
-              <text class="stat-label">分类</text>
-            </view>
-            <view class="stat" @tap="goLocationsTab">
-              <text class="stat-num num-tabular">{{ locationLimited ? `${locationCount}+` : locationCount }}</text>
-              <text class="stat-label">收纳空间</text>
-            </view>
+        <!-- 家庭资产概览 -->
+        <view v-if="counts" class="overview card">
+          <view class="stat" @tap="goItemsTab">
+            <text class="stat-num num-tabular">{{ itemTotal }}</text>
+            <text class="stat-label">物品种类</text>
           </view>
+          <view class="stat" @tap="goCategories">
+            <text class="stat-num num-tabular">{{ categoryCount }}</text>
+            <text class="stat-label">分类</text>
+          </view>
+          <view class="stat" @tap="goLocationsTab">
+            <text class="stat-num num-tabular">{{ locationCount }}</text>
+            <text class="stat-label">收纳空间</text>
+          </view>
+        </view>
 
+        <view v-if="loading" class="card skeleton-card">
+          <text v-if="counts" class="activity-empty">上次统计 · 正在更新</text>
+          <view class="skeleton-line wide" />
+          <view class="skeleton-line" />
+          <view class="skeleton-line short" />
+        </view>
+        <error-state v-else-if="pageError" :message="pageError" @retry="refresh" />
+        <template v-else>
           <!-- 治愈态横幅（全部充足且无临期时提示） -->
           <view v-if="allCalm" class="calm-banner card">
             <view class="calm-dot" />
@@ -583,7 +477,7 @@ onShow(refresh)
               <text class="activity-title">{{ activityTitle(row) }}</text>
               <text class="activity-time">{{ formatRelative(row.createdAt) }}</text>
             </view>
-            <text v-if="activities.length === 0" class="activity-empty">还没有操作记录</text>
+            <text v-if="activities.length === 0" class="activity-empty">{{ activityStatus || '还没有操作记录' }}</text>
           </view>
         </template>
       </template>

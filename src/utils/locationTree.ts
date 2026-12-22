@@ -1,10 +1,10 @@
-import { listLocations } from '@/api/location'
+import { listLocationTree } from '@/api/location'
 import type { FlatLocation, LocationItem } from '@/types/location'
 
 let cache: FlatLocation[] = []
 let cacheAt = 0
 const CACHE_TTL = 60 * 1000
-const NODE_LIMIT = 200
+let generation = 0
 
 /** 格式化位置层级面包屑，如 ["厨房", "吊柜二层", "收纳盒 A"] -> "厨房 › 吊柜二层 › 收纳盒 A" */
 export function formatLocationPath(
@@ -22,40 +22,13 @@ export function formatLocationPath(
   return emptyText
 }
 
-/** 按层拉取并在本地按树形 DFS 排序汇总，附带完整路径链，缓存 60 秒 */
+/** 一次拉取并在本地按树形 DFS 排序汇总，附带完整路径链，缓存 60 秒 */
 export async function loadFlatLocations(force = false): Promise<FlatLocation[]> {
-  if (!force && cache.length && Date.now() - cacheAt < CACHE_TTL) {
+  if (!force && cacheAt && Date.now() - cacheAt < CACHE_TTL) {
     return cache
   }
-  const rawNodes: LocationItem[] = []
-  const visited = new Set<number>()
-  let level = await listLocations({})
-  let round = 0
-  while (level.length && rawNodes.length < NODE_LIMIT && round < 10) {
-    round += 1
-    const parents: LocationItem[] = []
-    for (const node of level) {
-      if (rawNodes.length >= NODE_LIMIT) {
-        break
-      }
-      if (visited.has(node.id)) {
-        continue
-      }
-      visited.add(node.id)
-      rawNodes.push(node)
-      if (node.childCount > 0) {
-        parents.push(node)
-      }
-    }
-    level = []
-    for (const parent of parents) {
-      if (rawNodes.length >= NODE_LIMIT) {
-        break
-      }
-      const children = await listLocations({ parentId: parent.id })
-      level.push(...children)
-    }
-  }
+  const current = ++generation
+  const rawNodes = await listLocationTree()
 
   const childrenMap = new Map<number | null, LocationItem[]>()
   for (const node of rawNodes) {
@@ -105,8 +78,10 @@ export async function loadFlatLocations(force = false): Promise<FlatLocation[]> 
     }
   }
 
-  cache = result
-  cacheAt = Date.now()
+  if (current === generation) {
+    cache = result
+    cacheAt = Date.now()
+  }
   return result
 }
 
@@ -118,6 +93,7 @@ export function locationNameMap(locations: FlatLocation[]): Record<number, strin
 }
 
 export function invalidateLocationCache(): void {
+  generation++
   cache = []
   cacheAt = 0
 }

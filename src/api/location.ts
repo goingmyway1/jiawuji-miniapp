@@ -19,6 +19,10 @@ export function listLocations(query: LocationQuery = {}): Promise<LocationItem[]
   return request<LocationItem[]>(`/locations${buildQuery({ type: query.type, parentId: query.parentId })}`)
 }
 
+export function listLocationTree(): Promise<LocationItem[]> {
+  return request<LocationItem[]>('/locations/tree')
+}
+
 export function getLocation(id: number): Promise<LocationDetail> {
   return request<LocationDetail>(`/locations/${id}`)
 }

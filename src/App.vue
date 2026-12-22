@@ -31,8 +31,8 @@ onLaunch(async () => {
       }
     }
   }
-  // 游客可直接浏览首页，不再强制登录
-  if (!user.token) {
+  // 首页概览自带家庭信息；非首页入口仍执行成员检查。
+  if (!user.token || !launch.path || launch.path === 'pages/home/index') {
     return
   }
   try {

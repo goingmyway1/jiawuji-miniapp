@@ -79,8 +79,8 @@ export function recordUsage(id: number, payload: UsagePayload, key: string): Pro
   })
 }
 
-export function undoUsage(id: number, logId: number): Promise<CommandResult> {
-  return request<CommandResult>(`/items/${id}/usage/${logId}/undo`, { method: 'POST' })
+export function undoUsage(id: number, logId: number, key: string): Promise<CommandResult> {
+  return request<CommandResult>(`/items/${id}/usage/${logId}/undo`, { method: 'POST', idempotencyKey: key })
 }
 
 export function inboundItem(id: number, payload: InboundPayload, key: string): Promise<CommandResult> {

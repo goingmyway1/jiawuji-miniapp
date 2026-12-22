@@ -6,7 +6,7 @@ import type { Category, ItemSort, ItemSummary } from '@/types/item'
 import type { FlatLocation } from '@/types/location'
 import { ITEM_SORT_OPTIONS } from '@/utils/constants'
 import { quantityText } from '@/utils/format'
-import { idempotencyKey } from '@/utils/idempotency'
+import { createQuickUse } from '@/composables/quickUse'
 import { loadFlatLocations } from '@/utils/locationTree'
 import { hapticLight, toastError } from '@/utils/ui'
 import { useCatalogStore } from '@/stores/catalog'
@@ -38,7 +38,7 @@ const sort = ref<ItemSort>('recent')
 const categories = ref<Category[]>([])
 const locations = ref<FlatLocation[]>([])
 const filterDrawerVisible = ref(false)
-const usingItemId = ref(0)
+const quickUse = createQuickUse()
 
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -230,9 +230,6 @@ function clearFilters(): void {
 }
 
 async function onQuickUse(item: ItemSummary): Promise<void> {
-  if (usingItemId.value === item.id) {
-    return
-  }
   const step = Math.min(
     Number(item.quantity),
     Number(item.defaultUsageAmount && item.defaultUsageAmount > 0 ? item.defaultUsageAmount : 1)
@@ -241,9 +238,9 @@ async function onQuickUse(item: ItemSummary): Promise<void> {
     return
   }
   hapticLight()
-  usingItemId.value = item.id
   try {
-    const result = await recordUsage(item.id, { amount: step }, idempotencyKey())
+    const result = await quickUse(item.id, step, recordUsage)
+    if (!result) return
     const target = pager.list.value.find((entry) => entry.id === item.id)
     if (target) {
       target.quantity = result.quantity
@@ -257,8 +254,6 @@ async function onQuickUse(item: ItemSummary): Promise<void> {
     })
   } catch (err) {
     toastError(err, '记录使用失败')
-  } finally {
-    usingItemId.value = 0
   }
 }
 

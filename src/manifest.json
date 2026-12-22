@@ -2,8 +2,8 @@
     "name" : "物有所家",
     "appid" : "",
     "description" : "家庭物品管理小程序",
-    "versionName" : "1.0.2",
-    "versionCode" : "102",
+    "versionName" : "1.0.4",
+    "versionCode" : "104",
     "transformPx" : false,
     "vueVersion" : "3",
     "mp-weixin" : {
