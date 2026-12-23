@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
+import { useInviteCode } from '@/composables/useInviteCode'
 import { refreshInviteCode, updateFamily } from '@/api/family'
 import { useRestockStore } from '@/stores/restock'
 import { useUserStore } from '@/stores/user'
@@ -9,6 +10,7 @@ import { FAMILY_ICON_OPTIONS, familyIcon } from '@/utils/constants'
 import { formatDate } from '@/utils/format'
 import { features } from '@/utils/features'
 import { confirm, errorMessage, getWindowMetrics, toast, toastError } from '@/utils/ui'
+import ListSkeleton from '@/components/ListSkeleton.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import GuestGuide from '@/components/GuestGuide.vue'
 import NicknameSheet from '@/components/NicknameSheet.vue'
@@ -27,6 +29,7 @@ const saving = ref(false)
 let refreshing = false
 
 const family = computed(() => user.family)
+const { expired, copyCode } = useInviteCode()
 const maskedCode = computed(() => {
   const code = family.value?.inviteCode || ''
   if (code.length <= 4) {
@@ -42,7 +45,7 @@ interface MenuEntry {
   action: () => void
 }
 
-const menus = computed<MenuEntry[]>(() => {
+const menus = computed(() => {
   const entries: MenuEntry[] = [
     { key: 'checklists', label: '常备清单自检', icon: 'checkbox-filled', action: goChecklists },
     { key: 'invite', label: '邀请成员', icon: 'paperplane-filled', action: goInvite },
@@ -64,7 +67,16 @@ const menus = computed<MenuEntry[]>(() => {
   if (features.message) {
     entries.push({ key: 'message', label: '消息中心', icon: 'chat-filled', action: goMessage })
   }
-  return entries
+  const groups = [
+    { title: '家庭管理', keys: ['invite', 'members', 'familyEdit'] },
+    { title: '物品管理', keys: ['checklists', 'category'] },
+    { title: '数据与记录', keys: ['stats', 'history'] },
+    { title: '消息与提醒', keys: ['message', 'settings'] }
+  ]
+  return groups.map(group => ({
+    title: group.title,
+    rows: entries.filter(entry => group.keys.includes(entry.key))
+  })).filter(group => group.rows.length)
 })
 
 async function load(): Promise<void> {
@@ -79,8 +91,10 @@ async function load(): Promise<void> {
   refreshing = true
   error.value = ''
   try {
-    await user.loadProfile().catch(() => undefined)
-    const result = await user.loadFamily()
+    const [result] = await Promise.all([
+      user.loadFamily(),
+      user.loadProfile().catch(() => undefined)
+    ])
     if (!result) {
       uni.reLaunch({ url: '/pages/family-setup/index' })
     }
@@ -123,16 +137,6 @@ async function onLogout(): Promise<void> {
   user.logout()
   toast('已退出登录')
   uni.reLaunch({ url: '/pages/home/index' })
-}
-
-function copyCode(): void {
-  if (!family.value) {
-    return
-  }
-  uni.setClipboardData({
-    data: family.value.inviteCode,
-    success: () => toast('邀请码已复制')
-  })
 }
 
 async function onRefreshCode(): Promise<void> {
@@ -234,12 +238,12 @@ onShow(load)
         desc="创建或加入家庭，和家人一起记录物品和库存"
         @login="goLogin"
       />
-      <view v-else-if="loading" class="loading-tip">加载中…</view>
+      <list-skeleton v-else-if="loading" />
       <error-state v-else-if="error" :message="error" @retry="load" />
       <template v-else-if="family">
         <view class="profile-row" @tap="openNickname">
           <view class="profile-avatar">
-            <uni-icons type="person-filled" size="24" color="#2f7d57" />
+            <image class="profile-pic" :src="user.user?.avatar || '/static/brand/guigui.png'" mode="aspectFill" />
           </view>
           <view class="profile-main">
             <view class="profile-name-row">
@@ -256,12 +260,19 @@ onShow(load)
           </view>
           <view class="family-main">
             <text class="family-title">{{ family.name }}</text>
-            <text class="family-sub num-tabular">共 {{ family.memberCount }} 位家庭成员 · 点击管理</text>
+            <text class="family-sub num-tabular">{{ family.memberCount }} 位成员 · 查看家庭成员</text>
           </view>
           <uni-icons type="right" size="16" color="#9c9488" />
         </view>
 
-        <view class="invite-card card">
+        <view v-if="expired" class="invite-card card invite-head">
+          <view class="invite-copy">
+            <text class="invite-title">家庭邀请码已过期</text>
+            <text class="invite-tip">{{ user.canManage ? '刷新后可继续邀请家人' : '请联系家庭管理员刷新邀请码' }}</text>
+          </view>
+          <view v-if="user.canManage" class="copy-pill renew" @tap="onRefreshCode">刷新邀请码</view>
+        </view>
+        <view v-else class="invite-card card">
           <view class="invite-head">
             <text class="invite-title">家庭邀请码</text>
             <text class="invite-expire num-tabular">有效期至 {{ formatDate(family.inviteCodeExpireAt) }}</text>
@@ -276,20 +287,23 @@ onShow(load)
           <text class="invite-tip">分享给家人，对方输入邀请码即可加入同一个家</text>
         </view>
 
-        <view class="menu-card card">
-          <view v-for="entry in menus" :key="entry.key" class="menu-row" @tap="entry.action()">
-            <view class="menu-icon" :class="{ terra: entry.key === 'checklists' }">
-              <uni-icons
-                :type="entry.icon"
-                size="18"
-                :color="entry.key === 'checklists' ? '#c8663e' : '#226042'"
-              />
+        <view v-for="group in menus" :key="group.title">
+          <text class="group-label">{{ group.title }}</text>
+          <view class="menu-card card">
+            <view v-for="entry in group.rows" :key="entry.key" class="menu-row" @tap="entry.action()">
+              <view class="menu-icon" :class="{ terra: entry.key === 'checklists' }">
+                <uni-icons
+                  :type="entry.icon"
+                  size="18"
+                  :color="entry.key === 'checklists' ? '#c8663e' : '#226042'"
+                />
+              </view>
+              <text class="menu-label">{{ entry.label }}</text>
+              <uni-icons type="right" size="16" color="#9c9488" />
             </view>
-            <text class="menu-label">{{ entry.label }}</text>
-            <uni-icons type="right" size="16" color="#9c9488" />
           </view>
         </view>
-
+        <text class="group-label">账号与设置</text>
         <view class="menu-card card">
           <view class="menu-row" @tap="goAgreement">
             <view class="menu-icon">
@@ -325,7 +339,7 @@ onShow(load)
       </template>
     </view>
 
-    <nickname-sheet v-model:visible="nicknameVisible" :initial="user.user?.nickname" />
+    <nickname-sheet v-if="nicknameVisible" v-model:visible="nicknameVisible" :initial="user.user?.nickname" />
 
     <view v-if="editVisible" class="edit-mask" @tap="closeEdit">
       <view class="edit-panel card" @tap.stop>
@@ -418,7 +432,10 @@ onShow(load)
   padding: 20rpx 4rpx 28rpx;
 }
 
+.profile-pic { width: 100%; height: 100%; }
+
 .profile-avatar {
+  overflow: hidden;
   width: 96rpx;
   height: 96rpx;
   border-radius: 30rpx;
@@ -494,6 +511,7 @@ onShow(load)
 }
 
 .invite-card {
+  background: linear-gradient(125deg, #fffdf8, #faf0dc);
   margin-top: 20rpx;
 }
 
@@ -510,11 +528,13 @@ onShow(load)
 }
 
 .invite-expire {
-  font-size: 22rpx;
-  color: $ink3;
+  font-size: 23rpx;
+  color: $ink2;
 }
 
 .invite-code-row {
+  border-top: 2rpx dashed #e1ceb1;
+  padding-top: 24rpx;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -560,12 +580,20 @@ onShow(load)
 .invite-tip {
   display: block;
   margin-top: 8rpx;
-  font-size: 22rpx;
-  color: $ink3;
+  font-size: 23rpx;
+  color: $ink2;
 }
 
+.group-label {
+  display: block;
+  font-weight: 600;
+  font-size: 26rpx;
+  color: $ink2;
+  margin: 30rpx 8rpx 14rpx;
+}
+.invite-copy { min-width: 0; }
+.copy-pill.renew { background: $green-d; color: white; padding: 0 24rpx; margin-left: 12rpx; }
 .menu-card {
-  margin-top: 20rpx;
   padding-top: 8rpx;
   padding-bottom: 8rpx;
 }
@@ -613,8 +641,8 @@ onShow(load)
 .version-tip {
   display: block;
   text-align: center;
-  font-size: 22rpx;
-  color: $ink3;
+  font-size: 23rpx;
+  color: $ink2;
   margin-top: 48rpx;
 }
 

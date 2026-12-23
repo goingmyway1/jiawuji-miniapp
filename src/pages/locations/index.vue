@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onPullDownRefresh, onShow } from '@dcloudio/uni-app'
+import { roomArt } from '@/utils/roomArt'
 import { listItems } from '@/api/item'
 import type { FlatLocation, LocationType } from '@/types/location'
 import { LOCATION_TYPE_TEXT } from '@/utils/constants'
-import { loadFlatLocations } from '@/utils/locationTree'
+import { loadFlatLocations, summarizeLocations } from '@/utils/locationTree'
 import { useCatalogStore } from '@/stores/catalog'
 import { useRestockStore } from '@/stores/restock'
 import { useUserStore } from '@/stores/user'
@@ -14,6 +15,7 @@ import FilterChips from '@/components/FilterChips.vue'
 import LocationIcon from '@/components/LocationIcon.vue'
 import SpaceTemplateSheet from '@/components/sheets/SpaceTemplateSheet.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import ListSkeleton from '@/components/ListSkeleton.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import GuestGuide from '@/components/GuestGuide.vue'
 
@@ -31,9 +33,10 @@ const templateVisible = ref(false)
 const loading = ref(false)
 const error = ref('')
 let loadedOnce = false
+let loadSequence = 0
 
 const typeOptions: { label: string; value: '' | LocationType }[] = [
-  { label: '全部空间', value: '' },
+  { label: '全部', value: '' },
   { label: '房间', value: 'ROOM' },
   { label: '柜子', value: 'CABINET' },
   { label: '抽屉', value: 'DRAWER' },
@@ -42,6 +45,11 @@ const typeOptions: { label: string; value: '' | LocationType }[] = [
 ]
 
 const topRooms = computed(() => allNodes.value.filter((item) => item.parentId === null))
+
+const roomCards = computed(() => topRooms.value.map(room => ({
+  ...room,
+  art: roomArt(room.name, room.type)
+})))
 
 const childrenByParent = computed(() => {
   const map = new Map<number, FlatLocation[]>()
@@ -58,41 +66,9 @@ const childrenByParent = computed(() => {
   return map
 })
 
-const subtreeItemCountMap = computed(() => {
-  const map = new Map<number, number>()
-  for (const root of allNodes.value) {
-    let sum = 0
-    for (const candidate of allNodes.value) {
-      if (candidate.id === root.id || candidate.path.startsWith(root.path)) {
-        sum += Number(candidate.itemCount || 0)
-      }
-    }
-    map.set(root.id, sum)
-  }
-  return map
-})
-
-const subtreeAlertMap = computed(() => {
-  const lowSet = new Set(lowLocIds.value)
-  const outSet = new Set(outLocIds.value)
-  const map = new Map<number, '' | 'LOW' | 'OUT'>()
-  for (const root of allNodes.value) {
-    let state: '' | 'LOW' | 'OUT' = ''
-    for (const candidate of allNodes.value) {
-      if (candidate.id === root.id || candidate.path.startsWith(root.path)) {
-        if (outSet.has(candidate.id)) {
-          state = 'OUT'
-          break
-        }
-        if (lowSet.has(candidate.id)) {
-          state = 'LOW'
-        }
-      }
-    }
-    map.set(root.id, state)
-  }
-  return map
-})
+const summaries = computed(() =>
+  summarizeLocations(allNodes.value, lowLocIds.value, outLocIds.value)
+)
 
 const visibleTreeNodes = computed(() => {
   const expanded = new Set(expandedIds.value)
@@ -123,11 +99,11 @@ function directChildren(parentId: number): FlatLocation[] {
 }
 
 function subtreeCount(id: number): number {
-  return subtreeItemCountMap.value.get(id) ?? 0
+  return summaries.value.get(id)?.count ?? 0
 }
 
 function subtreeAlert(id: number): '' | 'LOW' | 'OUT' {
-  return subtreeAlertMap.value.get(id) || ''
+  return summaries.value.get(id)?.alert || ''
 }
 
 function toggleExpand(id: number): void {
@@ -148,30 +124,38 @@ async function load(force = false): Promise<void> {
     loading.value = false
     return
   }
+  const current = ++loadSequence
+  const dirty = catalog.consumeLocationsDirty()
   loading.value = true
   error.value = ''
   try {
-    const [nodes, lowRes, outRes] = await Promise.all([
-      loadFlatLocations(force || !loadedOnce),
+    // 库存角标慢时，先展示位置树。
+    void Promise.all([
       listItems({ status: 'LOW', page: 1, size: 100 }).catch(() => null),
       listItems({ status: 'OUT', page: 1, size: 100 }).catch(() => null)
-    ])
+    ]).then(([lowRes, outRes]) => {
+      if (current !== loadSequence) return
+      lowLocIds.value = (lowRes?.list || [])
+        .map((i) => i.locationId)
+        .filter((id): id is number => typeof id === 'number' && id > 0)
+      outLocIds.value = (outRes?.list || [])
+        .map((i) => i.locationId)
+        .filter((id): id is number => typeof id === 'number' && id > 0)
+    })
+    const nodes = await loadFlatLocations(force || dirty)
+    if (current !== loadSequence) return
     allNodes.value = nodes
-    lowLocIds.value = (lowRes?.list || [])
-      .map((i) => i.locationId)
-      .filter((id): id is number => typeof id === 'number' && id > 0)
-    outLocIds.value = (outRes?.list || [])
-      .map((i) => i.locationId)
-      .filter((id): id is number => typeof id === 'number' && id > 0)
     if (!loadedOnce && topRooms.value.length > 0) {
       expandedIds.value = topRooms.value.slice(0, 3).map((r) => r.id)
     }
     loadedOnce = true
-    catalog.consumeLocationsDirty()
   } catch (err) {
-    error.value = errorMessage(err)
+    if (current === loadSequence) {
+      if (dirty) catalog.markLocationsDirty()
+      error.value = errorMessage(err)
+    }
   } finally {
-    loading.value = false
+    if (current === loadSequence) loading.value = false
   }
 }
 
@@ -206,9 +190,8 @@ onShow(() => {
   if (!user.isLoggedIn) {
     return
   }
-  const dirty = catalog.consumeLocationsDirty()
-  if (!loadedOnce || dirty) {
-    load(true)
+  if (catalog.locationsDirty || (!loadedOnce && !loading.value)) {
+    load()
   }
 })
 
@@ -231,7 +214,7 @@ onPullDownRefresh(async () => {
     />
     <template v-else>
       <view class="type-row">
-        <filter-chips :options="typeOptions" :model-value="type" @update:model-value="onTypeChange" />
+        <filter-chips compact :options="typeOptions" :model-value="type" @update:model-value="onTypeChange" />
       </view>
 
       <!-- 视图切换与户型模板快捷栏 -->
@@ -258,9 +241,9 @@ onPullDownRefresh(async () => {
         </view>
       </view>
 
-      <view v-if="loading && !loadedOnce" class="loading-tip">加载中…</view>
+      <list-skeleton v-if="loading && !loadedOnce" />
       <error-state v-else-if="error && allNodes.length === 0" :message="error" @retry="load(true)" />
-      <template v-else-if="!loading && filteredList.length === 0">
+      <template v-else-if="filteredList.length === 0">
         <empty-state
           :text="type ? '暂无该类型的收纳位置' : '还没有收纳位置，创建房间或套用户型模板开始吧'"
           action-text="新增位置"
@@ -277,15 +260,16 @@ onPullDownRefresh(async () => {
       </template>
 
       <!-- 模式 1：2 列 Bento 房间空间大卡片 -->
-      <view v-else-if="!type && viewMode === 'bento'" class="bento-grid">
+      <view v-else-if="!type && viewMode === 'bento'" class="bento-grid" :class="{ single: roomCards.length === 1 }">
         <view
-          v-for="room in topRooms"
+          v-for="room in roomCards"
           :key="room.id"
           class="bento-room card"
+          :style="{ backgroundColor: room.art?.background || '#ffffff' }"
           @tap="goDetail(room.id)"
         >
           <view class="bento-top">
-            <location-icon :type="room.type" size="md" />
+            <text class="bento-name">{{ room.name }}</text>
             <view class="bento-badges">
               <view
                 v-if="subtreeAlert(room.id)"
@@ -296,9 +280,12 @@ onPullDownRefresh(async () => {
             </view>
           </view>
 
-          <text class="bento-name">{{ room.name }}</text>
+          <view class="room-scene">
+            <image v-if="room.art" class="room-art" :src="room.art.uri" mode="aspectFit" />
+            <location-icon v-else :type="room.type" size="lg" />
+          </view>
           <text class="bento-meta">
-            {{ room.description || `${directChildren(room.id).length} 个下属区域/柜体` }}
+            {{ room.description || `${directChildren(room.id).length} 个子位置` }}
           </text>
 
           <view v-if="directChildren(room.id).length > 0" class="bento-children">
@@ -316,6 +303,10 @@ onPullDownRefresh(async () => {
           <view v-else class="bento-children">
             <text class="child-chip empty">{{ LOCATION_TYPE_TEXT[room.type] }}</text>
           </view>
+        </view>
+        <view v-if="roomCards.length % 2" class="add-space" @tap="goCreate">
+          <uni-icons type="plusempty" size="20" color="#2f7d57" />
+          <text>添加空间</text>
         </view>
       </view>
 
@@ -382,11 +373,11 @@ onPullDownRefresh(async () => {
         </view>
       </view>
 
-      <view class="fab" @tap="goCreate">
+      <view v-if="filteredList.length && (type || viewMode === 'tree' || roomCards.length % 2 === 0 || roomCards.length > 4)" class="fab" @tap="goCreate">
         <uni-icons type="plusempty" size="26" color="#ffffff" />
       </view>
 
-      <space-template-sheet v-model:visible="templateVisible" @done="load(true)" />
+      <space-template-sheet v-if="templateVisible" v-model:visible="templateVisible" @done="load(true)" />
     </template>
   </view>
 </template>
@@ -497,6 +488,41 @@ onPullDownRefresh(async () => {
   gap: 20rpx;
 }
 
+.single { grid-template-columns: minmax(0, 1fr); }
+.single .bento-room {
+  position: relative;
+  justify-content: center;
+  padding: 34rpx 316rpx 34rpx 32rpx;
+  min-height: 184rpx;
+}
+.single .room-scene {
+  position: absolute;
+  width: 268rpx;
+  height: 184rpx;
+  top: 50%;
+  right: 24rpx;
+  margin: 0;
+  transform: translateY(-50%);
+}
+.single .bento-top { align-items: center; }
+.single .bento-name { font-size: 36rpx; }
+.single .bento-meta { margin-top: 16rpx; }
+.add-space {
+  border: 2rpx dashed #a4bea9;
+  background: #f1f6ee;
+  border-radius: $radius-card;
+  display: flex;
+  gap: 12rpx;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 106rpx;
+  color: $green-d;
+  font-weight: 600;
+}
+.single .add-space { flex-direction: row; }
+.add-space:active { background: $green-l; }
+
 .bento-room {
   margin-top: 0 !important;
   padding: 24rpx;
@@ -504,6 +530,15 @@ onPullDownRefresh(async () => {
   flex-direction: column;
   min-width: 0;
 }
+
+.room-scene {
+  height: 148rpx;
+  margin: 14rpx 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.room-art { width: 100%; height: 100%; }
 
 .bento-room:active {
   opacity: 0.88;
@@ -516,6 +551,8 @@ onPullDownRefresh(async () => {
 }
 
 .bento-badges {
+  flex-shrink: 0;
+  margin-left: 6rpx;
   display: inline-flex;
   align-items: center;
   gap: 10rpx;
@@ -541,13 +578,13 @@ onPullDownRefresh(async () => {
   font-size: 22rpx;
   font-weight: 600;
   color: $green-d;
-  background: $green-l;
-  padding: 4rpx 16rpx;
+  background: rgba(255,255,255,.72);
+  padding: 4rpx 12rpx;
   border-radius: $radius-pill;
 }
 
 .bento-name {
-  margin-top: 18rpx;
+  min-width: 0;
   font-size: 30rpx;
   font-weight: 700;
   color: $ink;
@@ -557,9 +594,8 @@ onPullDownRefresh(async () => {
 }
 
 .bento-meta {
-  margin-top: 6rpx;
-  font-size: 22rpx;
-  color: $ink3;
+  font-size: 23rpx;
+  color: $ink2;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -575,7 +611,7 @@ onPullDownRefresh(async () => {
 .child-chip {
   font-size: 20rpx;
   color: $ink2;
-  background: $surface-subtle;
+  background: rgba(255,255,255,.7);
   padding: 4rpx 12rpx;
   border-radius: 10rpx;
   max-width: 140rpx;
@@ -591,7 +627,7 @@ onPullDownRefresh(async () => {
 }
 
 .child-chip.empty {
-  color: $ink3;
+  color: $ink2;
 }
 
 .tree-card {

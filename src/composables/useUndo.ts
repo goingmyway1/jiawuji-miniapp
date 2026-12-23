@@ -1,6 +1,6 @@
 import { reactive, onUnmounted } from 'vue'
 import { ApiError } from '@/utils/request'
-import { toast, toastError } from '@/utils/ui'
+import { successToast, toast, toastError } from '@/utils/ui'
 import { idempotencyKey } from '@/utils/idempotency'
 import { undoUsage } from '@/api/item'
 
@@ -54,7 +54,7 @@ export function useUndo(onUndone?: () => void) {
     pending.add(logId)
     try {
       await undoUsage(itemId, logId, key)
-      toast('已撤销', 'success')
+      successToast('已撤销')
       if (logId === state.logId) hide()
       onUndone?.()
     } catch (error) {

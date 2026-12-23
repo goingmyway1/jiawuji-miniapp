@@ -49,7 +49,8 @@ watch(
       note.value = ''
       reset()
     }
-  }
+  },
+  { immediate: true }
 )
 
 watch(

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { itemArt } from '@/utils/itemArt'
+import ListSkeleton from '@/components/ListSkeleton.vue'
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import {
@@ -74,6 +76,7 @@ const { state: undoState, show: showUndo, undo } = useUndo(() => {
   reload()
 })
 
+const artwork = computed(() => itemArt(detail.value?.name || ''))
 const categoryKey = computed(() => {
   if (!detail.value) {
     return 'other'
@@ -346,13 +349,14 @@ onShow(reload)
 
 <template>
   <view class="page detail-page">
-    <view v-if="loading" class="loading-tip">加载中…</view>
+    <list-skeleton v-if="loading" />
     <error-state v-else-if="error && !detail" :message="error" @retry="reload" />
     <template v-else-if="detail">
       <!-- 顶部主卡 -->
-      <view class="hero card">
+      <view class="hero card" :style="artwork ? { background: 'linear-gradient(135deg,' + artwork.bg + ',#fff 75%)' } : {}">
         <view class="hero-head">
-          <category-icon :icon-key="categoryKey" size="lg" />
+          <image v-if="artwork" class="product-art" :src="artwork.uri" mode="aspectFit" />
+          <category-icon v-else :icon-key="categoryKey" size="lg" />
 
           <view class="hero-title">
             <view class="hero-name-row">
@@ -368,6 +372,7 @@ onShow(reload)
         </view>
 
         <view class="quantity-row">
+          <text class="stock-caption">当前库存</text>
           <text class="quantity num-tabular">{{ quantityText(detail.quantity, '') }}</text>
           <text class="unit">{{ detail.unit }}</text>
         </view>
@@ -465,38 +470,28 @@ onShow(reload)
             {{ detail.openedDate ? '修改开封期' : '标记开封' }}
           </text>
         </view>
-        <view v-if="effectiveExpiry.effectiveDate" class="form-item">
-          <text class="form-label">有效到期日</text>
-          <text class="form-value num-tabular highlight-date">
-            {{ formatDate(effectiveExpiry.effectiveDate) }}
-            <text v-if="effectiveExpiry.byPao" class="pao-hint">（按开封期）</text>
-          </text>
-        </view>
-        <view v-if="detail.openedDate" class="form-item">
-          <text class="form-label">开封日期</text>
-          <text class="form-value num-tabular">
-            {{ formatDate(detail.openedDate) }}
-            <text v-if="detail.openedShelfDays">（开封 {{ detail.openedShelfDays }} 天内用完）</text>
-          </text>
-        </view>
-        <view v-if="detail.expiryDate && !effectiveExpiry.byPao" class="form-item">
-          <text class="form-label">包装到期日</text>
-          <text class="form-value num-tabular">{{ formatDate(detail.expiryDate) }}</text>
-        </view>
-        <view v-if="detail.productionDate" class="form-item">
-          <text class="form-label">生产日期</text>
-          <text class="form-value num-tabular">{{ formatDate(detail.productionDate) }}</text>
-        </view>
-        <view v-if="detail.purchaseDate" class="form-item">
-          <text class="form-label">购买日期</text>
-          <text class="form-value num-tabular">{{ formatDate(detail.purchaseDate) }}</text>
+        <view class="date-track">
+          <view v-if="detail.productionDate" class="milestone">
+            <text>生产</text><text>{{ formatDate(detail.productionDate) }}</text>
+          </view>
+          <view v-if="detail.purchaseDate" class="milestone">
+            <text>购买</text><text>{{ formatDate(detail.purchaseDate) }}</text>
+          </view>
+          <view v-if="detail.openedDate" class="milestone">
+            <text>开封<text v-if="detail.openedShelfDays"> · {{ detail.openedShelfDays }} 天内用完</text></text>
+            <text>{{ formatDate(detail.openedDate) }}</text>
+          </view>
+          <view v-if="effectiveExpiry.effectiveDate" class="milestone deadline">
+            <text>{{ effectiveExpiry.byPao ? '开封后到期' : '包装到期' }}</text>
+            <text>{{ formatDate(effectiveExpiry.effectiveDate) }}</text>
+          </view>
         </view>
         <view v-if="detail.purchasePrice !== null" class="form-item">
           <text class="form-label">购买价格</text>
           <text class="form-value num-tabular">¥{{ formatMoney(detail.purchasePrice) }}</text>
         </view>
         <view
-          v-if="!effectiveExpiry.effectiveDate && !detail.openedDate && !detail.purchaseDate && detail.purchasePrice === null"
+          v-if="!effectiveExpiry.effectiveDate && !detail.openedDate && !detail.productionDate && !detail.purchaseDate && detail.purchasePrice === null"
           class="muted log-empty"
         >
           暂未设置保质期或购买信息，可点击右上角「标记开封」或编辑补充
@@ -631,7 +626,7 @@ onShow(reload)
         @done="afterWrite"
       />
       <restock-add-sheet v-model:visible="restockVisible" :item="detail" @done="onRestockDone" />
-      <undo-bar :visible="undoState.visible" :message="undoState.message" @undo="undo" />
+      <undo-bar above-actions :log-id="undoState.logId" :visible="undoState.visible" :message="undoState.message" @undo="undo" />
     </template>
   </view>
 </template>
@@ -674,10 +669,8 @@ onShow(reload)
   font-size: 38rpx;
   font-weight: 700;
   color: $ink;
-  max-width: 340rpx;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  min-width: 0;
+  word-break: break-all;
 }
 
 .hero-sub {
@@ -712,9 +705,9 @@ onShow(reload)
 
 .hero-water-track {
   width: 100%;
-  height: 12rpx;
+  height: 16rpx;
   border-radius: $radius-pill;
-  background: $surface-subtle;
+  background: #e6e4da;
   overflow: hidden;
 }
 
@@ -1101,4 +1094,38 @@ onShow(reload)
   font-size: 22rpx;
   color: $ink3;
 }
+.product-art { width: 154rpx; height: 154rpx; flex: none; }
+.stock-caption { color: $ink2; font-size: 25rpx; margin-right: 20rpx; }
+.quantity-row, .hero-name-row { flex-wrap: wrap; }
+.quantity { overflow-wrap: anywhere; }
+.milestone {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 17rpx 0 17rpx 40rpx;
+  font-size: 26rpx;
+  color: $ink2;
+}
+.milestone::before {
+  content: '';
+  position: absolute;
+  left: 8rpx;
+  top: 50%;
+  width: 14rpx;
+  height: 14rpx;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  background: $green;
+}
+.milestone:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 14rpx;
+  top: calc(50% + 10rpx);
+  height: calc(100% - 20rpx);
+  border-left: 2rpx solid #c9dfcf;
+}
+.milestone.deadline { color: $green-d; font-weight: 600; }
+.milestone > text:last-child { flex-shrink: 0; }
 </style>

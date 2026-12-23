@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ListSkeleton from '@/components/ListSkeleton.vue'
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import {
@@ -150,10 +151,14 @@ onShow(load)
 
 <template>
   <view class="page members-page">
-    <view v-if="loading" class="loading-tip">加载中…</view>
+    <list-skeleton v-if="loading" />
     <error-state v-else-if="error && members.length === 0" :message="error" @retry="load" />
     <empty-state v-else-if="members.length === 0" text="暂无家庭成员" />
     <template v-else>
+      <view class="member-summary">
+        <uni-icons type="staff-filled" size="22" color="#226042" />
+        <text>家庭成员 · {{ members.length }} 人</text>
+      </view>
       <view class="list">
         <view v-for="member in members" :key="member.userId" class="member-card card">
           <image v-if="member.avatar" class="avatar" :src="member.avatar" mode="aspectFill" />
@@ -238,6 +243,8 @@ onShow(load)
 }
 
 .member-name-row {
+  flex-wrap: wrap;
+  row-gap: 8rpx;
   display: flex;
   align-items: center;
 }
@@ -315,5 +322,16 @@ onShow(load)
   color: $ink3;
   margin-top: 16rpx;
   line-height: 1.6;
+}
+.member-summary {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  padding: 24rpx;
+  color: $green-d;
+  background: $green-l;
+  border-radius: $radius-md;
+  margin-bottom: 20rpx;
+  font-weight: 600;
 }
 </style>

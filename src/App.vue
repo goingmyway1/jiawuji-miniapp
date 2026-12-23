@@ -167,6 +167,9 @@ page {
   position: fixed;
   right: 32rpx;
   bottom: calc(48rpx + env(safe-area-inset-bottom));
+  /* #ifdef H5 */
+  bottom: calc(48rpx + var(--window-bottom, 0px) + env(safe-area-inset-bottom));
+  /* #endif */
   width: 104rpx;
   height: 104rpx;
   border-radius: 50%;
@@ -240,4 +243,23 @@ page {
 .empty-holder {
   height: 40rpx;
 }
+.name-line { display: flex; align-items: center; margin-top: 10rpx; }
+.name-line .hero-name-input, .name-line .loc-name-input { flex: 1; min-width: 0; margin-top: 0; }
+.name-preview { width: 86rpx; height: 72rpx; margin-right: 14rpx; flex: none; }
+.name-ideas { display: flex; gap: 10rpx; margin-top: 16rpx; }
+.name-idea {
+  flex: 1;
+  min-width: 0;
+  padding: 10rpx 0;
+  background: $bg;
+  color: $ink2;
+  font-size: 22rpx;
+  border-radius: 20rpx;
+  text-align: center;
+}
+.idea-art { display: block; width: 78rpx; height: 58rpx; margin: 0 auto 4rpx; }
+.name-idea:active { background: $green-l; }
+.form-value { overflow-wrap: anywhere; }
+.form-item:focus-within { border-color: $green; }
+
 </style>

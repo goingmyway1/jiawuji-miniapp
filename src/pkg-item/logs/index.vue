@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ListSkeleton from '@/components/ListSkeleton.vue'
 import { ref } from 'vue'
 import { onLoad, onReachBottom } from '@dcloudio/uni-app'
 import { listItemLogs } from '@/api/item'
@@ -68,7 +69,7 @@ onReachBottom(() => {
 
 <template>
   <view class="page logs-page">
-    <view v-if="pager.loading.value && pager.list.value.length === 0" class="loading-tip">加载中…</view>
+    <list-skeleton v-if="pager.loading.value && pager.list.value.length === 0" />
     <error-state
       v-else-if="pager.error.value && pager.list.value.length === 0"
       :message="pager.error.value"
@@ -118,6 +119,8 @@ onReachBottom(() => {
 }
 
 .log-head {
+  gap: 10rpx;
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
 }
@@ -149,6 +152,7 @@ onReachBottom(() => {
 }
 
 .log-delta {
+  margin-left: auto;
   font-size: 26rpx;
   font-weight: 600;
   color: $ink;
@@ -163,6 +167,10 @@ onReachBottom(() => {
 }
 
 .log-quantity {
+  background: $bg;
+  border-radius: 18rpx;
+  padding: 16rpx 20rpx;
+  overflow-wrap: anywhere;
   display: block;
   font-size: 26rpx;
   color: $ink2;

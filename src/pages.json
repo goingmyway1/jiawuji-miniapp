@@ -8,7 +8,15 @@
   "pages": [
     {
       "path": "pages/home/index",
-      "style": { "navigationStyle": "custom" }
+      "style": {
+        "navigationStyle": "custom",
+        "enablePullDownRefresh": true,
+        "componentPlaceholder": {
+          "use-sheet": "view",
+          "inbound-sheet": "view",
+          "restock-add-sheet": "view"
+        }
+      }
     },
     {
       "path": "pages/login/index",
@@ -20,19 +28,45 @@
     },
     {
       "path": "pages/items/index",
-      "style": { "navigationBarTitleText": "物品", "enablePullDownRefresh": true }
+      "style": {
+        "navigationBarTitleText": "物品",
+        "enablePullDownRefresh": true,
+        "componentPlaceholder": {
+          "bottom-sheet": "view"
+        }
+      }
     },
     {
       "path": "pages/restock/index",
-      "style": { "navigationBarTitleText": "补货清单", "enablePullDownRefresh": true }
+      "style": {
+        "navigationBarTitleText": "补货清单",
+        "enablePullDownRefresh": true,
+        "componentPlaceholder": {
+          "restock-add-sheet": "view",
+          "purchase-sheet": "view",
+          "restock-poster-sheet": "view"
+        }
+      }
     },
     {
       "path": "pages/locations/index",
-      "style": { "navigationBarTitleText": "收纳空间", "enablePullDownRefresh": true }
+      "style": {
+        "navigationBarTitleText": "收纳空间",
+        "enablePullDownRefresh": true,
+        "componentPlaceholder": {
+          "space-template-sheet": "view"
+        }
+      }
     },
     {
       "path": "pages/family/index",
-      "style": { "navigationStyle": "custom", "navigationBarTextStyle": "black" }
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTextStyle": "black",
+        "componentPlaceholder": {
+          "nickname-sheet": "view"
+        }
+      }
     }
   ],
   "subPackages": [
@@ -100,7 +134,7 @@
     "backgroundColor": "#faf7f2"
   },
   "tabBar": {
-    "color": "#9c9488",
+    "color": "#797267",
     "selectedColor": "#226042",
     "backgroundColor": "#ffffff",
     "borderStyle": "white",

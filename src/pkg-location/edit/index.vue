@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { roomArt } from '@/utils/roomArt'
+import ListSkeleton from '@/components/ListSkeleton.vue'
+import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { createLocation, getLocation, updateLocation } from '@/api/location'
 import type { LocationPayload, LocationType } from '@/types/location'
@@ -16,6 +18,8 @@ const mode = ref<'create' | 'edit'>('create')
 const locationId = ref(0)
 const name = ref('')
 const type = ref<LocationType>('ROOM')
+const suggestions = ['厨房', '客厅', '卧室', '卫生间', '阳台'].map(name => ({ name, art: roomArt(name, 'ROOM') }))
+const preview = computed(() => roomArt(name.value, type.value))
 const parentId = ref<number | null>(null)
 const description = ref('')
 const sortOrder = ref('0')
@@ -105,19 +109,28 @@ onLoad((query) => {
 
 <template>
   <view class="page location-edit">
-    <view v-if="loading" class="loading-tip">加载中…</view>
+    <list-skeleton v-if="loading" />
     <error-state v-else-if="loadError" :message="loadError" @retry="init" />
     <template v-else>
       <view class="card">
         <view class="name-col-full">
           <text class="field-caption required">位置名称</text>
-          <input
-            v-model="name"
-            class="loc-name-input"
-            placeholder="例如：厨房、2号换季箱"
-            placeholder-class="form-placeholder"
-            maxlength="32"
-          />
+          <view class="name-line">
+            <image v-if="preview" class="name-preview" :src="preview.uri" mode="aspectFit" />
+            <input
+              v-model="name"
+              class="loc-name-input"
+              placeholder="例如：厨房、2号换季箱"
+              placeholder-class="form-placeholder"
+              maxlength="32"
+            />
+          </view>
+          <view v-if="mode === 'create' && !name && type === 'ROOM'" class="name-ideas">
+            <view v-for="idea in suggestions" :key="idea.name" class="name-idea" @tap="name = idea.name">
+              <image v-if="idea.art" class="idea-art" :src="idea.art.uri" mode="aspectFit" />
+              <text>{{ idea.name }}</text>
+            </view>
+          </view>
         </view>
 
         <view class="form-item">

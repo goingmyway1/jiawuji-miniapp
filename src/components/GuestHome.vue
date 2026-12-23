@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GuiguiMascot from '@/components/GuiguiMascot.vue'
 const emit = defineEmits<{ (e: 'login'): void }>()
 
 const features = [
@@ -26,14 +27,15 @@ const features = [
 <template>
   <view class="guest-home">
     <view class="hero card">
-      <text class="hero-kicker">物有所家 · 家庭收纳账本</text>
-      <text class="hero-title">让家里每一样东西，都有自己的「家」</text>
-      <text class="hero-desc">登录后与家人共用一份居家清单，找得到、记得清、不缺货</text>
+      <view class="hero-cat"><guigui-mascot :size="180" lively /></view>
+      <text class="hero-kicker">我是归归，你的收纳小管家</text>
+      <text class="hero-title">让每件东西都有家</text>
+      <text class="hero-desc">和家人共用一份清单，随时找到家里的物品</text>
       <view class="btn btn-primary hero-btn" @tap="emit('login')">微信一键登录</view>
       <text class="hero-note">登录后可一键套用户型模板，或输入邀请码加入家庭</text>
     </view>
 
-    <text class="section-title">登录后你将获得</text>
+    <text class="section-title">和家人一起整理</text>
     <view class="card feature-list">
       <view v-for="item in features" :key="item.icon" class="feature">
         <view class="feature-icon" :class="item.tone">
@@ -57,10 +59,13 @@ const features = [
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 48rpx 36rpx;
+  padding: 24rpx 36rpx 36rpx;
+  margin-top: 136rpx;
   text-align: center;
   background: linear-gradient(180deg, $surface-subtle 0%, $card 70%);
 }
+
+.hero-cat { width: 180rpx; height: 180rpx; margin: -94rpx 0 16rpx; }
 
 .hero-kicker {
   font-size: 22rpx;

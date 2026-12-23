@@ -4,6 +4,10 @@ export function toast(title: string, icon: 'none' | 'success' = 'none'): void {
   uni.showToast({ title, icon, duration: 2000 })
 }
 
+export function successToast(title: string): void {
+  uni.showToast({ title, image: '/static/brand/guigui.png', duration: 1600 })
+}
+
 export function hapticLight(): void {
   try {
     uni.vibrateShort?.({ type: 'light' } as unknown as UniApp.VibrateShortOptions)

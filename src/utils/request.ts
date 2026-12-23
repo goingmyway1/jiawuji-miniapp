@@ -35,10 +35,23 @@ if (import.meta.env.PROD && (!BASE_URL.startsWith('https://') || BASE_URL.includ
 
 let loginRedirecting = false
 let sessionVersion = 0
+let dataRevision = 0
+const pendingReads = new Map<string, Promise<unknown>>()
+
+export function getDataRevision(): number {
+  return dataRevision
+}
+
+// 会话变化或写入成功后，新读取不能复用写入前的请求。
+function invalidateReads(): void {
+  dataRevision++
+  pendingReads.clear()
+}
 
 /** 家庭或账号切换后，旧请求不能回填缓存或清除新登录态。 */
 export function invalidateSessionRequests(): void {
   sessionVersion++
+  invalidateReads()
 }
 
 function redirectToLogin(): void {
@@ -65,6 +78,20 @@ function redirectToLogin(): void {
 }
 
 export function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const share = (!options.method || options.method === 'GET') && !options.data &&
+    options.auth !== false && (path === '/categories' || path === '/locations/tree' ||
+    path === '/families/current' || path === '/restock?status=PENDING')
+  if (!share) return send<T>(path, options)
+  const pending = pendingReads.get(path)
+  if (pending) return pending as Promise<T>
+  const task = send<T>(path, options).finally(() => {
+    if (pendingReads.get(path) === task) pendingReads.delete(path)
+  })
+  pendingReads.set(path, task)
+  return task
+}
+
+function send<T>(path: string, options: RequestOptions): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const version = sessionVersion
     const token = uni.getStorageSync('token') as string
@@ -100,6 +127,7 @@ export function request<T>(path: string, options: RequestOptions = {}): Promise<
           reject(new ApiError(body.code, body.message))
           return
         }
+        if (options.method && options.method !== 'GET') invalidateReads()
         resolve(body.data)
       },
       fail: () => reject(new ApiError(-1, '网络异常，请稍后重试'))

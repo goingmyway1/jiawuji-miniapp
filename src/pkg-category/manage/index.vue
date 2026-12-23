@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ListSkeleton from '@/components/ListSkeleton.vue'
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { createCategory, deleteCategory, listCategories, updateCategory } from '@/api/category'
@@ -151,15 +152,15 @@ onShow(load)
     <filter-chips :options="tabOptions" :model-value="tab" @update:model-value="onTabChange" />
 
     <template v-if="tab === 'item'">
-      <view v-if="loading" class="loading-tip">加载中…</view>
+      <list-skeleton v-if="loading" />
       <error-state v-else-if="error" :message="error" @retry="load" />
       <view v-else class="card list-card">
         <view class="list-head">
-          <text class="list-title">物品分类</text>
+          <text class="list-title">物品分类 · {{ categories.length }}</text>
           <text class="list-add" @tap="openCreate">+ 新增</text>
         </view>
         <view v-for="category in categories" :key="category.id" class="category-row">
-          <category-icon :icon-key="category.iconKey" size="sm" />
+          <category-icon :icon-key="category.iconKey" size="md" />
           <view class="row-main">
             <view class="row-title">
               <text class="cat-name">{{ category.name }}</text>

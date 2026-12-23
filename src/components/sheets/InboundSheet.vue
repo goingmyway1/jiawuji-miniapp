@@ -4,7 +4,7 @@ import type { CommandResult, ItemSummary } from '@/types/item'
 import { isCountUnit } from '@/utils/constants'
 import { quantityText, todayString } from '@/utils/format'
 import { ApiError } from '@/utils/request'
-import { toast, toastError } from '@/utils/ui'
+import { successToast, toast, toastError } from '@/utils/ui'
 import { inboundItem } from '@/api/item'
 import { useIdempotentSubmit } from '@/composables/useIdempotentSubmit'
 import BottomSheet from '@/components/BottomSheet.vue'
@@ -47,7 +47,8 @@ watch(
       note.value = ''
       reset()
     }
-  }
+  },
+  { immediate: true }
 )
 
 function close(): void {
@@ -89,7 +90,7 @@ async function onConfirm(): Promise<void> {
         key
       )
     )
-    toast('已入库', 'success')
+    successToast('已入库')
     emit('done', result)
     emit('update:visible', false)
   } catch (error) {

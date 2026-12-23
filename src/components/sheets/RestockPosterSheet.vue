@@ -54,15 +54,18 @@ async function savePoster(): Promise<void> {
     ctx.strokeRect(28, 28, w - 56, h - 56)
 
     // 顶部品牌抬头
-    ctx.setFillStyle('#C8663E')
+    ctx.setFillStyle('#E7F2EC')
+    ctx.fillRect(29, 29, w - 58, 170)
+    ctx.drawImage('/static/brand/guigui.png', w - 160, 60, 108, 108)
+    ctx.setFillStyle('#226042')
     ctx.setFontSize(20)
     ctx.fillText('物有所家 · 家庭采购清单', 64, 86)
 
     ctx.setFillStyle('#27241F')
-    ctx.setFontSize(36)
-    ctx.fillText(`${truncate(props.familyName || '我的家', 10)} · 待买 ${props.items.length} 项`, 64, 136)
+    ctx.setFontSize(30)
+    ctx.fillText(`${truncate(props.familyName || '我的家', 6)} · 待买 ${props.items.length} 项`, 64, 136)
 
-    ctx.setFillStyle('#9C9488')
+    ctx.setFillStyle('#52675a')
     ctx.setFontSize(20)
     ctx.fillText(`清单日期：${todayString()}`, 64, 174)
 
@@ -82,12 +85,14 @@ async function savePoster(): Promise<void> {
 
       ctx.setFillStyle('#27241F')
       ctx.setFontSize(25)
-      ctx.fillText(truncate(row.name, 13), 106, y)
+      ctx.fillText(truncate(row.name, 12), 106, y)
 
       const qtyStr = quantityText(row.quantity, row.unit)
       ctx.setFillStyle('#226042')
       ctx.setFontSize(24)
-      ctx.fillText(qtyStr, w - 160, y)
+      ctx.setTextAlign('right')
+      ctx.fillText(qtyStr, w - 64, y, 136)
+      ctx.setTextAlign('left')
       y += 52
     }
 
@@ -107,7 +112,7 @@ async function savePoster(): Promise<void> {
 
     ctx.setFillStyle('#655E54')
     ctx.setFontSize(20)
-    ctx.fillText('微信搜小程序「物有所家」 · 买回一键入库，全家同步', 64, h - 56)
+    ctx.fillText('微信搜「物有所家」 · 采购后记得入库', 64, h - 56)
 
     await new Promise<void>((resolve) => ctx.draw(false, () => setTimeout(resolve, 120)))
 
@@ -152,9 +157,14 @@ async function savePoster(): Promise<void> {
   >
     <view class="poster-sheet">
       <view class="poster-preview">
-        <text class="poster-kicker">物有所家 · 家庭采购清单</text>
-        <text class="poster-title">{{ familyName || '我的家' }} · 待买 {{ items.length }} 项</text>
-        <text class="poster-date num-tabular">{{ todayString() }}</text>
+        <view class="poster-brand">
+          <view class="poster-copy">
+            <text class="poster-kicker">物有所家 · 家庭采购清单</text>
+            <text class="poster-title">{{ truncate(familyName || '我的家', 6) }} · 待买 {{ items.length }} 项</text>
+            <text class="poster-date num-tabular">{{ todayString() }}</text>
+          </view>
+          <image class="poster-cat" src="/static/brand/guigui.png" mode="aspectFit" />
+        </view>
         <view class="poster-divider" />
         <view v-for="row in displayItems" :key="row.id" class="poster-row">
           <view class="poster-box" />
@@ -186,8 +196,11 @@ async function savePoster(): Promise<void> {
   padding-bottom: 12rpx;
 }
 
+.poster-brand { display: flex; align-items: center; gap: 16rpx; }
+.poster-copy { flex: 1; min-width: 0; }
+.poster-cat { width: 108rpx; height: 108rpx; flex: none; }
 .poster-preview {
-  background: $surface-subtle;
+  background: linear-gradient(180deg, $green-l, $card 192rpx);
   border: 1px solid $line;
   border-radius: 28rpx;
   padding: 28rpx;
@@ -197,7 +210,7 @@ async function savePoster(): Promise<void> {
   display: block;
   font-size: 20rpx;
   font-weight: 700;
-  color: $terra;
+  color: $green-d;
 }
 
 .poster-title {

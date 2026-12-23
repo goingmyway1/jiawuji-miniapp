@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GuiguiMascot from '@/components/GuiguiMascot.vue'
 import { ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { useUserStore } from '@/stores/user'
@@ -80,7 +81,7 @@ async function onLogin(): Promise<void> {
 <template>
   <view class="login-page">
     <view class="brand">
-      <image class="logo" src="/static/brand/logo.png" mode="aspectFill" />
+      <guigui-mascot :size="236" lively />
       <text class="brand-name">物有所家</text>
       <text class="brand-slogan">让家里的每一样东西，都有迹可循</text>
     </view>
@@ -113,22 +114,15 @@ async function onLogin(): Promise<void> {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  background: linear-gradient(180deg, $surface-subtle 0%, $bg 48%, $bg 100%);
+  justify-content: center;
+  background: linear-gradient(165deg, #dff2e6, $bg 54%, #f9efdf);
 }
 
 .brand {
-  padding-top: 260rpx;
+  padding: 8vh 0 10vh;
   display: flex;
   flex-direction: column;
   align-items: center;
-}
-
-.logo {
-  width: 152rpx;
-  height: 152rpx;
-  border-radius: 48rpx;
-  box-shadow: $shadow-float;
 }
 
 .brand-name {

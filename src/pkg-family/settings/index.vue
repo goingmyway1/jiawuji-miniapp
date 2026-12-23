@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ListSkeleton from '@/components/ListSkeleton.vue'
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import {
@@ -149,7 +150,7 @@ onLoad(load)
 
 <template>
   <view class="page settings-page">
-    <view v-if="loading" class="loading-tip">加载中…</view>
+    <list-skeleton v-if="loading" />
     <error-state v-else-if="error && !preference" :message="error" @retry="load" />
     <template v-else-if="preference">
       <view class="card group">
@@ -190,7 +191,7 @@ onLoad(load)
       </view>
 
       <view class="card group">
-        <text class="group-title">临期提醒窗口</text>
+        <text class="group-title">提前几天提醒到期</text>
         <view class="chip-row">
           <view
             v-for="days in WINDOW_OPTIONS"
@@ -267,7 +268,9 @@ onLoad(load)
 }
 
 .group-title {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
   font-size: 26rpx;
   font-weight: 600;
   color: $ink;
@@ -369,5 +372,12 @@ onLoad(load)
   font-size: 23rpx;
   color: $green-d;
   font-weight: 600;
+}
+.group-title::before {
+  content: '';
+  width: 8rpx;
+  height: 28rpx;
+  background: $green;
+  border-radius: 4rpx;
 }
 </style>

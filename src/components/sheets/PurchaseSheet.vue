@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import type { PurchaseMode, PurchaseResult, RestockView } from '@/types/restock'
 import { isCountUnit } from '@/utils/constants'
-import { toast, toastError } from '@/utils/ui'
+import { successToast, toast, toastError } from '@/utils/ui'
 import { ApiError } from '@/utils/request'
 import { purchaseRestock } from '@/api/restock'
 import { useIdempotentSubmit } from '@/composables/useIdempotentSubmit'
@@ -50,7 +50,8 @@ watch(
     failed.value = []
     lastMode.value = ''
     reset()
-  }
+  },
+  { immediate: true }
 )
 
 function integerOf(unit: string): boolean {
@@ -104,7 +105,7 @@ async function onSubmit(mode: PurchaseMode): Promise<void> {
     failed.value = result.failed
     emit('done', result)
     if (result.failed.length === 0) {
-      toast(mode === 'STOCK' ? '采购并入库成功' : '已标记购买', 'success')
+      successToast(mode === 'STOCK' ? '采购并入库成功' : '已标记购买')
       emit('update:visible', false)
     } else {
       toast(`${result.success.length} 项成功，${result.failed.length} 项失败`)

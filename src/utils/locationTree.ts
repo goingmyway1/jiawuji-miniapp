@@ -97,3 +97,29 @@ export function invalidateLocationCache(): void {
   cache = []
   cacheAt = 0
 }
+
+/** loadFlatLocations 按父节点在前的顺序输出。倒序合并时每条父子关系只经过一次。 */
+export function summarizeLocations(
+  nodes: readonly FlatLocation[], lowIds: readonly number[], outIds: readonly number[]
+) {
+  type Alert = '' | 'LOW' | 'OUT'
+  const low = new Set(lowIds)
+  const out = new Set(outIds)
+  const summaries = new Map<number, { count: number; alert: Alert }>()
+  for (const node of nodes) {
+    summaries.set(node.id, {
+      count: Number(node.itemCount || 0),
+      alert: out.has(node.id) ? 'OUT' : low.has(node.id) ? 'LOW' : ''
+    })
+  }
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    const { id, parentId } = nodes[i]
+    if (parentId === null) continue
+    const parent = summaries.get(parentId)
+    const child = summaries.get(id)
+    if (!parent || !child || parent === child) continue
+    parent.count += child.count
+    if (child.alert === 'OUT' || !parent.alert) parent.alert = child.alert
+  }
+  return summaries
+}

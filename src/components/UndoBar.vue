@@ -1,34 +1,22 @@
 <script setup lang="ts">
-import { onUnmounted } from 'vue'
+import { ref, watch } from 'vue'
 
-withDefaults(defineProps<{ visible: boolean; message: string }>(), {})
-
+const props = defineProps<{ aboveActions?: boolean; logId: number; visible: boolean; message: string }>()
+// 小程序端不会因动态 key 重新挂载组件，交替渲染进度条重启倒计时。
+const alternate = ref(false)
+watch(() => props.logId, () => { alternate.value = !alternate.value })
 const emit = defineEmits<{ (e: 'undo'): void }>()
-
-let timer: ReturnType<typeof setTimeout> | null = null
-
-function undo(): void {
-  if (timer) {
-    clearTimeout(timer)
-    timer = null
-  }
-  emit('undo')
-}
-
-onUnmounted(() => {
-  if (timer) {
-    clearTimeout(timer)
-  }
-})
 </script>
 
 <template>
-  <view v-if="visible" class="undo-bar">
+  <view v-if="visible" class="undo-bar" :class="{ raised: aboveActions }">
     <view class="undo-content">
+      <image class="undo-cat" src="/static/brand/guigui.png" mode="aspectFit" />
       <text class="undo-text">{{ message }}</text>
-      <text class="undo-action" @tap="undo">撤销</text>
+      <text class="undo-action" aria-role="button" @tap="emit('undo')">撤销</text>
     </view>
-    <view class="undo-progress" />
+    <view v-if="alternate" class="undo-progress" />
+    <view v-else class="undo-progress" />
   </view>
 </template>
 
@@ -45,14 +33,21 @@ onUnmounted(() => {
   animation: fade-in 0.2s ease-out;
 }
 
+.undo-bar.raised { bottom: calc(148rpx + env(safe-area-inset-bottom)); }
+
 .undo-content {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 22rpx 32rpx;
+  padding: 12rpx 28rpx;
 }
 
+.undo-cat { width: 60rpx; height: 60rpx; margin-right: 16rpx; }
 .undo-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: $card;
   font-size: 26rpx;
   flex: 1;
@@ -63,21 +58,22 @@ onUnmounted(() => {
   color: $amber-l;
   font-size: 26rpx;
   font-weight: 600;
-  padding: 8rpx 4rpx;
+  padding: 14rpx 10rpx;
 }
 
 .undo-progress {
   height: 4rpx;
   background: $terra;
+  transform-origin: left;
   animation: shrink 5s linear forwards;
 }
 
 @keyframes shrink {
   from {
-    width: 100%;
+    transform: scaleX(1);
   }
   to {
-    width: 0;
+    transform: scaleX(0);
   }
 }
 

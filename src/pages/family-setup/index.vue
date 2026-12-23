@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GuiguiMascot from '@/components/GuiguiMascot.vue'
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { createFamily, joinFamily } from '@/api/family'
@@ -133,6 +134,13 @@ async function onJoin(): Promise<void> {
     </template>
 
     <template v-else>
+      <view class="family-welcome">
+        <guigui-mascot :size="112" lively />
+        <view class="family-copy">
+          <text class="family-greeting">{{ tab === 'create' ? '欢迎来到物有所家' : '和家人一起整理' }}</text>
+          <text class="family-caption">{{ tab === 'create' ? '建好后可以邀请家人一起管理物品' : '向家人索取有效的邀请码即可加入' }}</text>
+        </view>
+      </view>
       <view class="tabs">
         <view class="tab" :class="{ active: tab === 'create' }" @tap="tab = 'create'">创建家庭</view>
         <view class="tab" :class="{ active: tab === 'join' }" @tap="tab = 'join'">加入家庭</view>
@@ -389,4 +397,7 @@ async function onJoin(): Promise<void> {
   height: 76rpx;
   font-size: 25rpx;
 }
+.family-welcome { display: flex; align-items: center; gap: 20rpx; margin: 0 0 28rpx; }
+.family-greeting { font-size: 34rpx; font-weight: 700; }
+.family-caption { display: block; font-size: 24rpx; margin-top: 6rpx; color: $ink2; }
 </style>

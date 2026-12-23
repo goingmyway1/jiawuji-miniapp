@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ListSkeleton from '@/components/ListSkeleton.vue'
 import { ref } from 'vue'
 import { onLoad, onReachBottom, onShow } from '@dcloudio/uni-app'
 import {
@@ -106,7 +107,7 @@ onReachBottom(() => {
       <text class="read-all" @tap="markAll">全部已读</text>
     </view>
 
-    <view v-if="pager.loading.value && pager.list.value.length === 0" class="loading-tip">加载中…</view>
+    <list-skeleton v-if="pager.loading.value && pager.list.value.length === 0" />
     <error-state
       v-else-if="pager.error.value && pager.list.value.length === 0"
       :message="pager.error.value"
@@ -204,13 +205,14 @@ onReachBottom(() => {
 }
 
 .message-card.unread {
-  border-left: 6rpx solid $green;
+  background: linear-gradient(105deg, #e8f4ed, #fff 65%);
+  border-color: #c3decd;
 }
 
 .msg-icon {
   width: 72rpx;
   height: 72rpx;
-  border-radius: 50%;
+  border-radius: 24rpx;
   background: $green-l;
   display: flex;
   align-items: center;
@@ -243,13 +245,16 @@ onReachBottom(() => {
 }
 
 .msg-title {
+  word-break: break-all;
   font-size: 28rpx;
   font-weight: 600;
   color: $ink;
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   text-overflow: ellipsis;
 }
 

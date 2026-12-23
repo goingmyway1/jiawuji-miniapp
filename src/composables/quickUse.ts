@@ -1,6 +1,14 @@
+import type { ItemSummary } from '@/types/item'
 import type { recordUsage } from '@/api/item'
 import { idempotencyKey } from '@/utils/idempotency'
 import { ApiError } from '@/utils/request'
+
+export function quickUseAmount(item: Pick<ItemSummary, 'quantity' | 'defaultUsageAmount'>): number {
+  const stock = Number(item.quantity)
+  const step = Number(item.defaultUsageAmount)
+  if (!Number.isFinite(stock) || stock <= 0) return 0
+  return Math.min(stock, Number.isFinite(step) && step > 0 ? step : 1)
+}
 
 /** 同一物品串行提交，网络结果未知时只复用相同数量的请求键。 */
 export function createQuickUse() {

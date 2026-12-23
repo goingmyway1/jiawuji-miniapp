@@ -435,13 +435,13 @@ async function saveSticker(): Promise<void> {
 
     // 位置主标题
     ctx.setFillStyle(t.ink)
-    ctx.setFontSize(42)
-    ctx.fillText(truncateText(codeData.value.locationName, 8), textX, 168)
+    ctx.setFontSize(codeData.value.locationName.length > 6 ? 36 : 42)
+    ctx.fillText(truncateText(codeData.value.locationName, 8), textX, 168, w - textX - 60)
 
     // 所属空间路径
     ctx.setFillStyle(t.inkSoft)
     ctx.setFontSize(22)
-    ctx.fillText(truncateText(parentPath.value, 13), textX, 212)
+    ctx.fillText(truncateText(parentPath.value, 13), textX, 212, w - textX - 60)
 
     // 装饰分割线
     ctx.setStrokeStyle(t.divider)
@@ -455,7 +455,8 @@ async function saveSticker(): Promise<void> {
     fillRoundRect(ctx, textX, 270, 172, 44, 14, t.accentSoft)
     ctx.setFillStyle(t.primary)
     ctx.setFontSize(22)
-    ctx.fillText(`收纳 ${props.itemCount} 件物品`, textX + 20, 299)
+    ctx.fillText(`收纳 ${props.itemCount} 件物品`, textX + 12, 299, 148)
+    if (t.key === 'cream') ctx.drawImage('/static/brand/guigui.png', w - 133, 258, 65, 65)
 
     ctx.setFillStyle(t.inkMute)
     ctx.setFontSize(18)
@@ -610,13 +611,15 @@ async function saveSticker(): Promise<void> {
 
             <view class="sticker-line" :style="{ backgroundColor: activeTheme.divider }" />
 
-            <view
-              class="count-badge num-tabular"
-              :style="{ backgroundColor: activeTheme.accentSoft, color: activeTheme.primary }"
-            >
-              收纳 {{ itemCount }} 件物品
+            <view class="badge-line">
+              <view
+                class="count-badge num-tabular"
+                :style="{ backgroundColor: activeTheme.accentSoft, color: activeTheme.primary }"
+              >
+                收纳 {{ itemCount }} 件物品
+              </view>
+              <image v-if="themeKey === 'cream'" class="badge-cat" src="/static/brand/guigui.png" mode="aspectFit" />
             </view>
-
             <text class="sticker-serial num-tabular" :style="{ color: activeTheme.inkMute }">
               {{ serialCode }} · {{ todayString() }}
             </text>
@@ -917,4 +920,6 @@ async function saveSticker(): Promise<void> {
   top: -9999px;
   pointer-events: none;
 }
+.badge-line { display: flex; align-items: center; gap: 16rpx; }
+.badge-cat { width: 52rpx; height: 52rpx; flex: none; }
 </style>

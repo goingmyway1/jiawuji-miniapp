@@ -7,7 +7,7 @@ import { useUserStore } from '@/stores/user'
 import { useRestockStore } from '@/stores/restock'
 import { readHomeCache, saveHomeCache } from '@/utils/homeCache'
 import { features } from '@/utils/features'
-import { ApiError } from '@/utils/request'
+import { ApiError, getDataRevision } from '@/utils/request'
 import { errorMessage } from '@/utils/ui'
 
 export function useHome() {
@@ -21,6 +21,20 @@ export function useHome() {
   const activities = ref<ActivityItem[]>([])
   const activityStatus = ref('')
   let sequence = 0
+  let lastSuccess = 0
+  let revision = -1
+  let pending: Promise<void> | undefined
+
+  function onVisible(): Promise<void> {
+    restock.syncTabBarBadge()
+    const sameData = user.isLoggedIn && revision === getDataRevision()
+    if (sameData && pending) return pending
+    if (sameData && overview.value && overview.value.family.id === user.family?.id &&
+        !pageError.value && Date.now() - lastSuccess < 10000) {
+      return Promise.resolve()
+    }
+    return refresh()
+  }
 
   async function loadActivities(current: number, familyId: number): Promise<void> {
     if (!features.homeActivity) return
@@ -35,7 +49,16 @@ export function useHome() {
     }
   }
 
-  async function refresh(): Promise<void> {
+  function refresh(): Promise<void> {
+    revision = getDataRevision()
+    const task = load().finally(() => {
+      if (pending === task) pending = undefined
+    })
+    pending = task
+    return task
+  }
+
+  async function load(): Promise<void> {
     const current = ++sequence
     pageError.value = ''
     cached.value = null
@@ -65,6 +88,7 @@ export function useHome() {
       if (result.family.id !== user.family?.id) activities.value = []
       user.setFamily(result.family)
       user.user = { ...result.profile, avatar: user.user?.avatar || '' }
+      lastSuccess = Date.now()
       overview.value = result
       restock.pendingCount = result.counts.pendingCount
       restock.syncTabBarBadge()
@@ -88,5 +112,5 @@ export function useHome() {
     }
   }
 
-  return { overview, counts, pageError, loading, activities, activityStatus, refresh }
+  return { overview, counts, pageError, loading, activities, activityStatus, refresh, onVisible }
 }

@@ -87,7 +87,8 @@ watch(
       mode.value = 'item'
       unit.value = '个'
     }
-  }
+  },
+  { immediate: true }
 )
 
 function pickItem(item: ItemSummary): void {

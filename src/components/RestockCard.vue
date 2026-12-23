@@ -93,7 +93,8 @@ function onToggle(): void {
 }
 
 .restock-card.checked {
-  background: $surface-subtle;
+  background: #f2f8f3;
+  border-color: #c4dfcc;
 }
 
 .restock-top {
@@ -121,11 +122,14 @@ function onToggle(): void {
 }
 
 .check.checked {
+  transform: scale(1.08);
   background: $green;
   border-color: $green;
 }
 
 .restock-main {
+  overflow-wrap: anywhere;
+  word-break: break-word;
   flex: 1;
   min-width: 0;
 }
@@ -185,6 +189,7 @@ function onToggle(): void {
 }
 
 .restock-note {
+  word-break: break-all;
   display: block;
   margin-top: 4rpx;
   font-size: 22rpx;

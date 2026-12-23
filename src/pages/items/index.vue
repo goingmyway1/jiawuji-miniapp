@@ -6,7 +6,7 @@ import type { Category, ItemSort, ItemSummary } from '@/types/item'
 import type { FlatLocation } from '@/types/location'
 import { ITEM_SORT_OPTIONS } from '@/utils/constants'
 import { quantityText } from '@/utils/format'
-import { createQuickUse } from '@/composables/quickUse'
+import { createQuickUse, quickUseAmount } from '@/composables/quickUse'
 import { loadFlatLocations } from '@/utils/locationTree'
 import { hapticLight, toastError } from '@/utils/ui'
 import { useCatalogStore } from '@/stores/catalog'
@@ -20,6 +20,7 @@ import CategoryIcon from '@/components/CategoryIcon.vue'
 import BottomSheet from '@/components/BottomSheet.vue'
 import UndoBar from '@/components/UndoBar.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import ListSkeleton from '@/components/ListSkeleton.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import GuestGuide from '@/components/GuestGuide.vue'
 
@@ -28,6 +29,13 @@ type QuickTab = 'ALL' | 'LOW' | 'OUT' | 'EXPIRY'
 const catalog = useCatalogStore()
 const restockStore = useRestockStore()
 const user = useUserStore()
+
+const grid = ref(uni.getStorageSync('items_view') === 'grid')
+function toggleView() {
+  grid.value = !grid.value
+  uni.setStorageSync('items_view', grid.value ? 'grid' : 'list')
+  hapticLight()
+}
 
 const keyword = ref('')
 const status = ref<'' | 'LOW' | 'OUT'>('')
@@ -131,18 +139,7 @@ async function init(): Promise<void> {
   if (!user.isLoggedIn) {
     return
   }
-  try {
-    categories.value = await catalog.loadCategories()
-  } catch {
-    categories.value = []
-  }
-  if (!locations.value.length || catalog.consumeLocationsDirty()) {
-    try {
-      locations.value = await loadFlatLocations()
-    } catch {
-      locations.value = []
-    }
-  }
+  const dirty = catalog.consumeItemsDirty()
   const pending = uni.getStorageSync('items_pending_filter') as
     | { keyword?: string; status?: '' | 'LOW' | 'OUT'; sort?: ItemSort }
     | ''
@@ -151,16 +148,33 @@ async function init(): Promise<void> {
     keyword.value = pending.keyword ? String(pending.keyword) : ''
     status.value = pending.status || ''
     sort.value = pending.sort || 'recent'
-    await pager.refresh()
-    return
   }
-  if (catalog.consumeItemsDirty()) {
-    await pager.refresh()
-    return
+  // 列表先发请求，分类并行补全图标。位置仅在筛选时需要。
+  const listing = pending || dirty || (!pager.inited.value && !pager.loading.value)
+    ? pager.refresh() : undefined
+  void catalog.loadCategories().then(value => { categories.value = value })
+    .catch(() => { categories.value = [] })
+  if (locationId.value || filterDrawerVisible.value) void loadFilterLocations()
+  await listing
+}
+
+const loadingLocations = ref(false)
+async function loadFilterLocations(): Promise<void> {
+  if (loadingLocations.value) return
+  loadingLocations.value = true
+  try {
+    locations.value = await loadFlatLocations()
+  } catch (err) {
+    locations.value = []
+    if (filterDrawerVisible.value) toastError(err, '位置加载失败')
+  } finally {
+    loadingLocations.value = false
   }
-  if (!pager.inited.value) {
-    await pager.refresh()
-  }
+}
+
+function openFilters(): void {
+  filterDrawerVisible.value = true
+  void loadFilterLocations()
 }
 
 function selectQuickTab(tab: QuickTab): void {
@@ -230,10 +244,7 @@ function clearFilters(): void {
 }
 
 async function onQuickUse(item: ItemSummary): Promise<void> {
-  const step = Math.min(
-    Number(item.quantity),
-    Number(item.defaultUsageAmount && item.defaultUsageAmount > 0 ? item.defaultUsageAmount : 1)
-  )
+  const step = quickUseAmount(item)
   if (step <= 0) {
     return
   }
@@ -250,7 +261,7 @@ async function onQuickUse(item: ItemSummary): Promise<void> {
     showUndo({
       itemId: result.itemId,
       logId: result.logId,
-      message: `已用 ${quantityText(step, item.unit)}「${item.name}」· 剩 ${quantityText(result.quantity, result.unit)}`
+      message: `已用 ${quantityText(step, item.unit)} · 剩 ${quantityText(result.quantity, result.unit)}「${item.name}」`
     })
   } catch (err) {
     toastError(err, '记录使用失败')
@@ -302,17 +313,27 @@ onUnmounted(() => {
       @login="goLogin"
     />
     <template v-else>
-      <view class="search-box">
-        <uni-icons type="search" size="18" color="#9c9488" />
-        <input
-          class="search-input"
-          :value="keyword"
-          placeholder="搜索物品名称、品牌、规格"
-          placeholder-class="form-placeholder"
-          @input="onKeywordInput"
-        />
-        <view v-if="keyword" class="search-clear" @tap="clearKeyword">
-          <uni-icons type="clear" size="16" color="#9c9488" />
+      <view class="search-row">
+        <view class="search-box">
+          <uni-icons type="search" size="18" color="#9c9488" />
+          <input
+            class="search-input"
+            :value="keyword"
+            placeholder="搜索物品、品牌、规格"
+            placeholder-class="form-placeholder"
+            @input="onKeywordInput"
+          />
+          <view v-if="keyword" class="search-clear" @tap="clearKeyword">
+            <uni-icons type="clear" size="16" color="#9c9488" />
+          </view>
+          <view class="switch-view" aria-role="button" :aria-label="grid ? '切换列表' : '切换图鉴'" @tap="toggleView">
+            <uni-icons v-if="grid" type="list" size="19" color="#226042" />
+            <view v-else class="grid-icon"><view v-for="n in 4" :key="n" class="tile" /></view>
+            <text>{{ grid ? '列表' : '图鉴' }}</text>
+          </view>
+        </view>
+        <view v-if="pager.list.value.length || hasFilter" class="create-item" aria-role="button" aria-label="添加物品" @tap="goCreate">
+          <uni-icons type="plusempty" size="22" color="#fff" />
         </view>
       </view>
 
@@ -335,7 +356,7 @@ onUnmounted(() => {
         <view
           class="drawer-trigger"
           :class="{ active: drawerFilterCount > 0 }"
-          @tap="filterDrawerVisible = true"
+          @tap="openFilters"
         >
           <uni-icons type="settings" size="15" :color="drawerFilterCount > 0 ? '#226042' : '#655e54'" />
           <text class="trigger-label">筛选</text>
@@ -349,7 +370,7 @@ onUnmounted(() => {
         <text class="reset-link" @tap="clearFilters">清空</text>
       </view>
 
-      <view v-if="pager.loading.value && pager.list.value.length === 0" class="loading-tip">加载中…</view>
+      <list-skeleton v-if="pager.loading.value && pager.list.value.length === 0" />
       <error-state
         v-else-if="pager.error.value && pager.list.value.length === 0"
         :message="pager.error.value"
@@ -357,16 +378,18 @@ onUnmounted(() => {
       />
       <empty-state
         v-else-if="pager.inited.value && pager.list.value.length === 0"
+        :scene="hasFilter ? 'search' : 'box'"
         :text="hasFilter ? '没有符合条件的物品，换个筛选条件试试' : '还没有物品，随手记下第一件吧'"
         :action-text="hasFilter ? '清空筛选' : '添加物品'"
         @action="hasFilter ? clearFilters() : goCreate()"
       />
       <template v-else>
-        <view class="list">
+        <view class="list" :class="{ gallery: grid }">
           <item-card
             v-for="item in pager.list.value"
             :key="item.id"
             :item="item"
+            :grid="grid"
             quick-use
             @select="goDetail(item.id)"
             @quick-use="onQuickUse"
@@ -377,12 +400,8 @@ onUnmounted(() => {
       </template>
     </template>
 
-    <view v-if="user.isLoggedIn" class="fab" @tap="goCreate">
-      <uni-icons type="plusempty" size="26" color="#ffffff" />
-    </view>
-
     <!-- 筛选与排序抽屉 -->
-    <bottom-sheet v-model:visible="filterDrawerVisible" title="筛选与排序">
+    <bottom-sheet v-if="filterDrawerVisible" v-model:visible="filterDrawerVisible" title="筛选与排序">
       <view class="drawer-body">
         <text class="drawer-sec-title">按分类</text>
         <view class="cat-grid">
@@ -409,11 +428,12 @@ onUnmounted(() => {
         <picker
           mode="selector"
           :range="locationOptions.map((item) => item.label)"
+          :disabled="loadingLocations"
           :value="locationIndex()"
           @change="onLocationChange"
         >
           <view class="loc-select-box">
-            <text class="loc-select-text">{{ locationOptions[locationIndex()]?.label || '全部位置' }}</text>
+            <text class="loc-select-text">{{ loadingLocations ? '加载位置…' : locationOptions[locationIndex()]?.label || '全部位置' }}</text>
             <uni-icons type="down" size="14" color="#9c9488" />
           </view>
         </picker>
@@ -448,17 +468,39 @@ onUnmounted(() => {
       </template>
     </bottom-sheet>
 
-    <undo-bar :visible="undoState.visible" :message="undoState.message" @undo="undo" />
+    <undo-bar :log-id="undoState.logId" :visible="undoState.visible" :message="undoState.message" @undo="undo" />
   </view>
 </template>
 
 <style scoped lang="scss">
 .items-page {
-  padding-top: 20rpx;
-  padding-bottom: 160rpx;
+  padding-bottom: 120rpx;
 }
 
+.search-row {
+  position: sticky;
+  top: var(--window-top, 0px);
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  padding: 20rpx 0 12rpx;
+  background: $bg;
+}
+.create-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 84rpx;
+  height: 84rpx;
+  margin-left: 14rpx;
+  border-radius: 50%;
+  background: $green;
+  box-shadow: $shadow-card;
+}
+.create-item:active { transform: scale(.94); }
 .search-box {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   height: 84rpx;
@@ -470,6 +512,7 @@ onUnmounted(() => {
 }
 
 .search-input {
+  min-width: 0;
   flex: 1;
   margin-left: 14rpx;
   font-size: 26rpx;
@@ -483,7 +526,7 @@ onUnmounted(() => {
 .toolbar {
   display: flex;
   align-items: center;
-  margin-top: 18rpx;
+  margin-top: 6rpx;
   margin-bottom: 14rpx;
 }
 
@@ -581,6 +624,35 @@ onUnmounted(() => {
   margin-left: 8rpx;
 }
 
+.switch-view {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10rpx;
+  padding-left: 22rpx;
+  height: 64rpx;
+  font-size: 24rpx;
+  color: $green-d;
+  position: relative;
+}
+.switch-view::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  height: 32rpx;
+  border-left: 1px solid $line;
+}
+.grid-icon {
+  display: grid;
+  grid-template-columns: repeat(2, 13rpx);
+  gap: 4rpx;
+}
+.tile { height: 13rpx; border-radius: 4rpx; background: $green; }
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20rpx;
+}
 .list {
   margin-top: 6rpx;
 }

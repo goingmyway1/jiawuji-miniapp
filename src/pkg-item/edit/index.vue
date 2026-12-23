@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { itemArt } from '@/utils/itemArt'
+import ListSkeleton from '@/components/ListSkeleton.vue'
 import { computed, reactive, ref, watch } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { createItem, getItem, moveItem, updateItem } from '@/api/item'
@@ -16,7 +18,7 @@ import { addDays, computeEffectiveExpiryDate, normalizeQuantity, todayString } f
 import { idempotencyKey } from '@/utils/idempotency'
 import { loadFlatLocations } from '@/utils/locationTree'
 import { ApiError } from '@/utils/request'
-import { errorMessage, toast, toastError } from '@/utils/ui'
+import { errorMessage, successToast, toast, toastError } from '@/utils/ui'
 import { useCatalogStore } from '@/stores/catalog'
 import CategoryIcon from '@/components/CategoryIcon.vue'
 import ErrorState from '@/components/ErrorState.vue'
@@ -71,6 +73,8 @@ const openedShelfDays = ref('')
 const replaceCycleDays = ref('')
 const price = ref('')
 
+const suggestions = ['卫生纸', '鲜牛奶', '洗衣液', '鸡蛋', '抽纸'].map(name => ({ name, art: itemArt(name) }))
+const preview = computed(() => itemArt(form.name))
 const isEdit = computed(() => mode.value === 'edit')
 const integer = computed(() => isCountUnit(form.unit))
 let filling = false
@@ -389,7 +393,7 @@ async function onSubmit(continueAdding = false): Promise<void> {
       }
       catalog.markItemsDirty()
       catalog.markLocationsDirty()
-      toast('已保存', 'success')
+      successToast('已保存')
       setTimeout(() => uni.navigateBack(), 300)
       return
     }
@@ -399,11 +403,11 @@ async function onSubmit(continueAdding = false): Promise<void> {
     catalog.markItemsDirty()
     catalog.markLocationsDirty()
     if (continueAdding) {
-      toast('已保存，继续记下一件', 'success')
+      successToast('已保存，继续添加')
       resetForContinue()
       return
     }
-    toast('物品已创建', 'success')
+    successToast('物品已创建')
     setTimeout(() => {
       uni.redirectTo({ url: `/pkg-item/detail/index?id=${created.id}` })
     }, 300)
@@ -431,7 +435,7 @@ onLoad((query) => {
 
 <template>
   <view class="page edit-page">
-    <view v-if="loading" class="loading-tip">加载中…</view>
+    <list-skeleton v-if="loading" />
     <error-state v-else-if="loadError" :message="loadError" @retry="init" />
     <template v-else>
       <view v-if="formError" class="form-error banner">{{ formError }}</view>
@@ -440,13 +444,22 @@ onLoad((query) => {
       <view class="card core-card">
         <view class="name-block-full">
           <text class="field-caption required">物品名称</text>
-          <input
-            v-model="form.name"
-            class="hero-name-input"
-            placeholder="如：维达抽纸、鲜牛奶"
-            placeholder-class="form-placeholder"
-            maxlength="64"
-          />
+          <view class="name-line">
+            <image v-if="preview" class="name-preview" :src="preview.uri" mode="aspectFit" />
+            <input :cursor-spacing="88"
+              v-model="form.name"
+              class="hero-name-input"
+              placeholder="如：维达抽纸、鲜牛奶"
+              placeholder-class="form-placeholder"
+              maxlength="64"
+            />
+          </view>
+          <view v-if="!isEdit && !form.name" class="name-ideas">
+            <view v-for="idea in suggestions" :key="idea.name" class="name-idea" @tap="form.name = idea.name">
+              <image v-if="idea.art" class="idea-art" :src="idea.art.uri" mode="aspectFit" />
+              <text>{{ idea.name }}</text>
+            </view>
+          </view>
         </view>
 
         <!-- 可视化分类图标网格 -->
@@ -532,15 +545,15 @@ onLoad((query) => {
         <view v-if="expandStock" class="collapse-body">
           <view class="form-item">
             <text class="form-label">最低安全库存</text>
-            <input v-model="minQty" class="form-input num-tabular" type="digit" placeholder="0" placeholder-class="form-placeholder" />
+            <input :cursor-spacing="88" v-model="minQty" class="form-input num-tabular" type="digit" placeholder="0" placeholder-class="form-placeholder" />
           </view>
           <view class="form-item">
             <text class="form-label">理想目标库存</text>
-            <input v-model="targetQty" class="form-input num-tabular" type="digit" placeholder="0" placeholder-class="form-placeholder" />
+            <input :cursor-spacing="88" v-model="targetQty" class="form-input num-tabular" type="digit" placeholder="0" placeholder-class="form-placeholder" />
           </view>
           <view class="form-item">
             <text class="form-label required">单次默认使用量</text>
-            <input v-model="defaultQty" class="form-input num-tabular" type="digit" placeholder="1" placeholder-class="form-placeholder" />
+            <input :cursor-spacing="88" v-model="defaultQty" class="form-input num-tabular" type="digit" placeholder="1" placeholder-class="form-placeholder" />
           </view>
           <view class="form-item">
             <text class="form-label">库存提醒</text>
@@ -589,7 +602,7 @@ onLoad((query) => {
           </view>
           <view class="form-item">
             <text class="form-label">保质期天数</text>
-            <input
+            <input :cursor-spacing="88"
               v-model="shelfDays"
               class="form-input num-tabular"
               type="number"
@@ -624,7 +637,7 @@ onLoad((query) => {
           </view>
           <view class="form-item">
             <text class="form-label">开封后有效天数</text>
-            <input
+            <input :cursor-spacing="88"
               v-model="openedShelfDays"
               class="form-input num-tabular"
               type="number"
@@ -666,7 +679,7 @@ onLoad((query) => {
             </view>
             <view class="form-item">
               <text class="form-label required">更换周期（天）</text>
-              <input v-model="replaceCycleDays" class="form-input num-tabular" type="number" placeholder="如：90" placeholder-class="form-placeholder" />
+              <input :cursor-spacing="88" v-model="replaceCycleDays" class="form-input num-tabular" type="number" placeholder="如：90" placeholder-class="form-placeholder" />
             </view>
             <view class="form-item">
               <text class="form-label">上次换新日</text>
@@ -676,11 +689,11 @@ onLoad((query) => {
 
           <view class="form-item">
             <text class="form-label">品牌</text>
-            <input v-model="form.brand" class="form-input" placeholder="选填" placeholder-class="form-placeholder" maxlength="64" />
+            <input :cursor-spacing="88" v-model="form.brand" class="form-input" placeholder="选填" placeholder-class="form-placeholder" maxlength="64" />
           </view>
           <view class="form-item">
             <text class="form-label">规格</text>
-            <input v-model="form.specification" class="form-input" placeholder="例如：500ml/瓶" placeholder-class="form-placeholder" maxlength="64" />
+            <input :cursor-spacing="88" v-model="form.specification" class="form-input" placeholder="例如：500ml/瓶" placeholder-class="form-placeholder" maxlength="64" />
           </view>
           <view class="form-item">
             <text class="form-label">购买日期</text>
@@ -688,11 +701,11 @@ onLoad((query) => {
           </view>
           <view class="form-item">
             <text class="form-label">购买总价 (¥)</text>
-            <input v-model="price" class="form-input num-tabular" type="digit" placeholder="选填" placeholder-class="form-placeholder" />
+            <input :cursor-spacing="88" v-model="price" class="form-input num-tabular" type="digit" placeholder="选填" placeholder-class="form-placeholder" />
           </view>
           <view class="note-row">
             <text class="form-label">备注</text>
-            <textarea v-model="form.note" class="note-input" placeholder="选填备注" placeholder-class="form-placeholder" maxlength="255" />
+            <textarea :cursor-spacing="88" v-model="form.note" class="note-input" placeholder="选填备注" placeholder-class="form-placeholder" maxlength="255" />
           </view>
         </view>
       </view>

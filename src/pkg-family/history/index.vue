@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ListSkeleton from '@/components/ListSkeleton.vue'
 import { computed, ref } from 'vue'
 import { onLoad, onReachBottom } from '@dcloudio/uni-app'
 import dayjs from 'dayjs'
@@ -211,7 +212,7 @@ onReachBottom(() => {
       </picker>
     </view>
 
-    <view v-if="pager.loading.value && pager.list.value.length === 0" class="loading-tip">加载中…</view>
+    <list-skeleton v-if="pager.loading.value && pager.list.value.length === 0" />
     <error-state
       v-else-if="pager.error.value && pager.list.value.length === 0"
       :message="pager.error.value"
@@ -301,10 +302,26 @@ onReachBottom(() => {
 }
 
 .day-group {
-  margin-top: 12rpx;
+  margin-top: 26rpx;
+  padding-left: 24rpx;
+  border-left: 2rpx solid #c3d8c9;
 }
 
+.day-label::before {
+  content: '';
+  position: absolute;
+  left: -41rpx;
+  top: 50%;
+  margin-top: -8rpx;
+  width: 16rpx;
+  height: 16rpx;
+  border-radius: 50%;
+  background: $green;
+  box-shadow: 0 0 0 7rpx $green-l;
+}
 .day-label {
+  position: relative;
+  font-weight: 600;
   display: block;
   font-size: 24rpx;
   color: $ink2;

@@ -230,3 +230,177 @@ test('补货角标只在当前 TabBar 页面更新，非 TabBar 返回后同步�
     opts.fail({ errMsg: 'removeTabBarBadge:fail not TabBar page' })
   })
 })
+
+test('邀请码以服务端上海时间为准，兼容带偏移量的时间', async () => {
+  const { inviteDeadline } = await load('composables/useInviteCode')
+  const expected = Date.parse('2026-11-30T17:02:03.123Z')
+  assert.equal(inviteDeadline('2026-12-01T01:02:03.123456'), expected)
+  assert.equal(inviteDeadline('2026-12-01T01:02:03.123+08:00'), expected)
+  assert.equal(inviteDeadline('2026-11-30T17:02:03.123Z'), expected)
+  assert.ok(Number.isNaN(inviteDeadline(undefined)))
+})
+
+test('场景插画区分房间和具体容器，物品无匹配时回退分类', async () => {
+  const { roomArt } = await load('utils/roomArt')
+  const { itemArt } = await load('utils/itemArt')
+  assert.equal(roomArt('厨房', 'CABINET'), roomArt('厨房', 'ROOM'))
+  assert.equal(roomArt('厨房吊柜', 'CABINET'), roomArt('吊柜', 'CABINET'))
+  assert.notEqual(roomArt('保鲜盒', 'BOX'), roomArt('冰箱', 'FRIDGE'))
+  assert.ok(itemArt('原木卫生纸'))
+  assert.notEqual(itemArt('卷纸'), itemArt('抽纸'))
+  assert.equal(itemArt('自定义物品'), undefined)
+})
+
+test('排行使用占比按次数算，空数据不绘制', async () => {
+  const { usageRing } = await load('utils/usageRing')
+  const items = [{ itemId: 7, count: 2, quantity: 800 }, { itemId: 3, count: 6, quantity: 1 }]
+  assert.equal(usageRing(items, 7).percent, 25)
+  assert.equal(usageRing(items, 3).total, 8)
+  assert.equal(usageRing(items, 1), null)
+  assert.equal(usageRing([], null), null)
+})
+
+test('首页晨间、白天、傍晚与夜间在整点切换', async () => {
+  const { homeLight, skies } = await load('utils/homeScene')
+  assert.deepEqual([0,5,6,10,11,16,17,19,20,23].map(homeLight),
+    ['night','night','morning','morning','day','day','dusk','dusk','night','night'])
+  for (const key of ['morning','dusk','night']) assert.match(skies[key], /^data:image\/svg/)
+})
+
+test('常见食品和家庭用品使用不同插画', async () => {
+  const { itemArt } = await load('utils/itemArt')
+  const names = '咖啡 茶叶 食盐 白糖 面粉 挂面 燕麦 饼干 奶粉 蜂蜜 果酱 坚果 可乐 啤酒 罐头 猫粮 狗粮 洗衣粉 保鲜袋 尿不湿 卫生巾 棉签 面膜 面霜 钙片 布洛芬 矿泉水 电池 肥皂 毛巾 海绵 苹果 香蕉 胡萝卜 湿巾 抽纸 卷纸 垃圾袋 洗衣液 洗手液 消毒液 牛奶 鸡蛋 吐司 大米 牙膏 牙刷 食用油 保鲜膜 口罩 创可贴'.split(' ')
+  assert.equal(new Set(names.map(name => itemArt(name).uri)).size, 51)
+})
+
+test('撤销防止重复提交，旧请求成功不会关闭新提示', async () => {
+  const { useUndo } = await load('composables/useUndo')
+  const requests = []
+  const notices = []
+  globalThis.uni = {
+    getStorageSync: () => 'test',
+    showToast: options => notices.push(options),
+    request: options => requests.push(options)
+  }
+  const { createSSRApp } = await import('vue')
+  const { renderToString } = await import('vue/server-renderer')
+  let bar
+  await renderToString(createSSRApp({
+    setup() {
+      bar = useUndo()
+      return () => null
+    }
+  }))
+  try {
+    bar.show({ itemId: 1, logId: 3, message: 'A' })
+    const first = bar.undo()
+    await bar.undo()
+    assert.equal(requests.length, 1)
+    assert.match(requests[0].url, /items\/1\/usage\/3\/undo$/)
+    bar.show({ itemId: 2, logId: 4, message: 'B' })
+    requests[0].success({ data: { code: 0, data: {} } })
+    await first
+    assert.equal(bar.state.visible, true)
+    assert.equal(bar.state.message, 'B')
+    const second = bar.undo()
+    requests[1].success({ data: { code: 0, data: {} } })
+    await second
+    assert.equal(bar.state.visible, false)
+    assert.equal(notices.at(-1).title, '已撤销')
+  } finally {
+    bar.hide()
+  }
+})
+
+test('快捷按钮与提交数量一致，剩余不足时只使用实际余量', async () => {
+  const { quickUseAmount } = await load('composables/quickUse')
+  assert.equal(quickUseAmount({ quantity: 0.125, defaultUsageAmount: 1 }), 0.125)
+  assert.equal(quickUseAmount({ quantity: 5, defaultUsageAmount: 0.25 }), 0.25)
+  assert.equal(quickUseAmount({ quantity: 0 }), 0)
+  assert.equal(quickUseAmount({ quantity: 3, defaultUsageAmount: -2 }), 1)
+  assert.equal(quickUseAmount({ quantity: NaN }), 0)
+})
+
+test('首页快速返回复用请求，手动刷新、写入、超过十秒后重新加载', async t => {
+  const { request } = await load('utils/request')
+  const { calls, user, page, data, respond } = homeFixture()
+  user.token = 'test'
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  async function finish(index, ready) {
+    assert.match(calls[index].url, /home\/overview$/)
+    respond(index, data)
+    await ready
+    respond(index + 1, { list: [] })
+  }
+  const first = page.onVisible()
+  assert.equal(page.onVisible(), first)
+  await finish(0, first)
+  now += 9000
+  await page.onVisible()
+  assert.equal(calls.length, 2)
+  now += 1000
+  await finish(2, page.onVisible())
+  await finish(4, page.refresh())
+  const write = request('/test-write', { method: 'POST' })
+  respond(6, {})
+  await write
+  await finish(7, page.onVisible())
+  user.logout()
+  await page.onVisible()
+  assert.equal(page.counts.value, null)
+})
+
+test('共享并发读取，写入前的旧请求不会移除新请求，失败后允许重试', async () => {
+  const { request } = await load('utils/request')
+  const { calls, respond } = homeFixture()
+  const read = () => request('/restock?status=PENDING')
+  const older = read()
+  assert.equal(read(), older)
+  const writes = [request('/test', { method: 'POST' }), request('/test', { method: 'POST' })]
+  assert.equal(calls.length, 3)
+  respond(1, {})
+  respond(2, {})
+  await Promise.all(writes)
+  const latest = read()
+  assert.notEqual(latest, older)
+  respond(0, [])
+  await older
+  assert.equal(read(), latest)
+  calls[3].fail()
+  await assert.rejects(latest, { code: -1 })
+  const retry = read()
+  respond(4, [1])
+  assert.deepEqual(await retry, [1])
+})
+
+test('切换家庭时清理并发请求，不能复用上个家庭的位置树', async () => {
+  const { request } = await load('utils/request')
+  const { user, respond } = homeFixture()
+  user.setFamily({ id: 11 })
+  const first = request('/locations/tree')
+  user.setFamily({ id: 12 })
+  const second = request('/locations/tree')
+  assert.notEqual(first, second)
+  respond(0, [{ id: 1 }])
+  await assert.rejects(first, { code: -2 })
+  respond(1, [{ id: 2 }])
+  assert.deepEqual(await second, [{ id: 2 }])
+})
+
+test('位置倒序汇总保留多层物品数量，缺货优先于偏低，独立房间互不影响', async () => {
+  const { summarizeLocations } = await load('utils/locationTree')
+  const rows = [
+    { id: 1, parentId: null, itemCount: 2 },
+    { id: 2, parentId: 1, itemCount: 4 },
+    { id: 3, parentId: 2, itemCount: 1 },
+    { id: 4, parentId: 1, itemCount: 5 },
+    { id: 5, parentId: null, itemCount: 8 }
+  ]
+  const result = summarizeLocations(rows, [2,4], [3])
+  assert.deepEqual(result.get(1), { count: 12, alert: 'OUT' })
+  assert.deepEqual(result.get(2), { count: 5, alert: 'OUT' })
+  assert.deepEqual(result.get(4), { count: 5, alert: 'LOW' })
+  assert.deepEqual(result.get(5), { count: 8, alert: '' })
+  assert.equal(summarizeLocations(rows, [], []).get(1).alert, '')
+})

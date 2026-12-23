@@ -28,7 +28,8 @@ watch(
       value.value = props.initial || user.user?.nickname || ''
       saving.value = false
     }
-  }
+  },
+  { immediate: true }
 )
 
 function close(): void {

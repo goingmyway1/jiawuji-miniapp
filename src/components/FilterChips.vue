@@ -1,6 +1,6 @@
 <script setup lang="ts">
 withDefaults(
-  defineProps<{ options: { label: string; value: string | number }[]; modelValue: string | number }>(),
+  defineProps<{ compact?: boolean; options: { label: string; value: string | number }[]; modelValue: string | number }>(),
   {}
 )
 
@@ -13,7 +13,7 @@ function select(value: string | number): void {
 
 <template>
   <scroll-view scroll-x class="chips" :show-scrollbar="false">
-    <view class="chips-inner">
+    <view class="chips-inner" :class="{ compact }">
       <view
         v-for="option in options"
         :key="String(option.value)"
@@ -50,9 +50,20 @@ function select(value: string | number): void {
   color: $ink2;
   font-size: 24rpx;
   flex-shrink: 0;
-  transition: all 0.15s ease;
+  transition: background-color .16s, color .16s, transform .16s;
+  &:active { transform: scale(.96); }
 }
 
+.chips-inner.compact {
+  display: flex;
+  gap: 8rpx;
+}
+.compact .chip {
+  flex: 1 0 auto;
+  padding: 0 8rpx;
+  margin-right: 0;
+  text-align: center;
+}
 .chip.active {
   background: $green;
   border-color: $green;

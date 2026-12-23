@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onPullDownRefresh, onShareAppMessage, onShow } from '@dcloudio/uni-app'
+import { getDataRevision } from '@/utils/request'
 import { listItems } from '@/api/item'
 import { cancelRestock, listRestock, stockRestock } from '@/api/restock'
 import type { Category, ItemSummary } from '@/types/item'
@@ -13,11 +14,12 @@ import { useUserStore } from '@/stores/user'
 import { ensureLogin } from '@/utils/authGuard'
 import { loadFlatLocations, locationNameMap } from '@/utils/locationTree'
 import { idempotencyKey } from '@/utils/idempotency'
-import { confirm, errorMessage, toast, toastError } from '@/utils/ui'
+import { confirm, errorMessage, successToast, toast, toastError } from '@/utils/ui'
 import FilterChips from '@/components/FilterChips.vue'
 import CategoryIcon from '@/components/CategoryIcon.vue'
 import RestockCard from '@/components/RestockCard.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import ListSkeleton from '@/components/ListSkeleton.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import GuestGuide from '@/components/GuestGuide.vue'
 import RestockAddSheet from '@/components/sheets/RestockAddSheet.vue'
@@ -59,8 +61,9 @@ const tabOptions: { label: string; value: RestockStatus }[] = [
 
 const names = computed(() => locationNameMap(locations.value))
 
+const selectedSet = computed(() => new Set(selectedIds.value))
 const selectedRecords = computed(() =>
-  list.value.filter((record) => selectedIds.value.includes(record.id))
+  list.value.filter((record) => selectedSet.value.has(record.id))
 )
 
 const allSelected = computed(
@@ -107,10 +110,26 @@ const groupedPending = computed<RestockGroup[]>(() => {
   return Array.from(buckets.values())
 })
 
-async function loadItemCategories(): Promise<void> {
+let mappedAt = 0
+let mappedRevision = -1
+let mappedIds = new Set<number>()
+
+async function loadItemCategories(sequence: number): Promise<void> {
+  const ids = list.value.map(record => record.itemId).filter((id): id is number => id !== null)
+  if (!ids.length) return
+  const revision = getDataRevision()
+  if (mappedRevision === revision && Date.now() - mappedAt < 60000 &&
+      ids.every(id => mappedIds.has(id))) return
   try {
-    categories.value = await catalog.loadCategories()
-    const res = await listItems({ includeArchived: true, page: 1, size: 100 })
+    const [groups, res] = await Promise.all([
+      catalog.loadCategories(),
+      listItems({ includeArchived: true, page: 1, size: 100 })
+    ])
+    if (sequence !== loadSequence) return
+    categories.value = groups
+    mappedIds = new Set(ids)
+    mappedRevision = revision
+    mappedAt = Date.now()
     const map: Record<number, number> = {}
     res.list.forEach((it: ItemSummary) => {
       map[it.id] = it.categoryId
@@ -136,17 +155,16 @@ async function load(): Promise<void> {
     if (tab.value === 'PENDING') {
       restockStore.pendingCount = list.value.length
       restockStore.syncTabBarBadge()
-      selectedIds.value = selectedIds.value.filter((id) => list.value.some((r) => r.id === id))
+      const available = new Set(records.map(record => record.id))
+      selectedIds.value = selectedIds.value.filter(id => available.has(id))
     }
     loadedOnce = true
-    if (!locations.value.length) {
+    if (records.some(record => record.locationId)) {
       loadFlatLocations().then((res) => {
-        locations.value = res
+        if (sequence === loadSequence) locations.value = res
       }).catch(() => undefined)
     }
-    if (tab.value === 'PENDING' && (!categories.value.length || Object.keys(itemCategoryMap.value).length === 0)) {
-      loadItemCategories()
-    }
+    if (tab.value === 'PENDING') void loadItemCategories(sequence)
   } catch (err) {
     if (sequence === loadSequence) error.value = errorMessage(err)
   } finally {
@@ -200,8 +218,7 @@ async function onCancel(id: number): Promise<void> {
   try {
     await cancelRestock(record.id)
     toast('已移除', 'success')
-    restockStore.refreshPendingCount()
-    load()
+    refreshAfterChange()
   } catch (err) {
     toastError(err, '操作失败')
   }
@@ -218,24 +235,22 @@ async function onStock(id: number): Promise<void> {
   }
   try {
     await stockRestock(record.id, idempotencyKey())
-    toast('已入库', 'success')
+    successToast('已入库')
     catalog.markItemsDirty()
     catalog.markLocationsDirty()
-    restockStore.refreshPendingCount()
-    load()
+    refreshAfterChange()
   } catch (err) {
     toastError(err, '入库失败')
   }
 }
 
-function onAdded(): void {
-  loadItemCategories()
-  restockStore.refreshPendingCount()
-  load()
+function refreshAfterChange(): void {
+  // 待买页的列表结果已经包含最新角标数量。
+  if (tab.value !== 'PENDING') void restockStore.refreshPendingCount()
+  void load()
 }
 
 function onPurchased(result: PurchaseResult): void {
-  restockStore.refreshPendingCount()
   if (result.success.length > 0) {
     catalog.markItemsDirty()
     catalog.markLocationsDirty()
@@ -243,7 +258,7 @@ function onPurchased(result: PurchaseResult): void {
       (id) => !result.success.some((item) => item.id === id)
     )
   }
-  load()
+  refreshAfterChange()
 }
 
 function openPurchase(): void {
@@ -326,20 +341,29 @@ onPullDownRefresh(async () => {
 
       <!-- 待购买顶部全选进度栏 -->
       <view v-if="tab === 'PENDING' && list.length > 0" class="checklist-bar">
-        <text class="checklist-summary num-tabular">
-          待买共 {{ list.length }} 项 · 去超市按货架顺手勾选
-        </text>
+        <view class="progress-copy">
+          <text class="checklist-summary num-tabular">
+            {{ allSelected ? '全部选好，可以入库了' : '已选 ' + selectedIds.length + ' / ' + list.length + ' 项' }}
+          </text>
+          <view class="progress-track">
+            <view class="progress-fill" :style="{ width: (selectedIds.length / list.length * 100) + '%' }" />
+          </view>
+        </view>
         <text class="select-all-link" @tap="toggleSelectAll">
           {{ allSelected ? '取消全选' : '全选' }}
         </text>
+        <view class="add-pending" aria-role="button" aria-label="添加待买物品" @tap="openAdd">
+          <uni-icons type="plusempty" size="14" color="#fff" />添加
+        </view>
       </view>
 
-      <view v-if="loading && !loadedOnce" class="loading-tip">加载中…</view>
+      <list-skeleton v-if="loading && !loadedOnce" />
       <error-state v-else-if="error && list.length === 0" :message="error" @retry="load" />
       <empty-state
-        v-else-if="!loading && list.length === 0"
-        :text="tab === 'PENDING' ? '暂无待买项，家里库存很充实' : tab === 'PURCHASED' ? '还没有采购记录' : '没有已取消的补货项'"
-        :action-text="tab === 'PENDING' ? '手动加一项' : ''"
+        v-else-if="list.length === 0"
+        :scene="tab === 'PENDING' ? 'cart' : tab === 'PURCHASED' ? 'bag' : 'box'"
+        :text="tab === 'PENDING' ? '清单空空，想买什么就记下来吧' : tab === 'PURCHASED' ? '还没有采购记录' : '没有已取消的补货项'"
+        :action-text="tab === 'PENDING' ? '添加待买物品' : ''"
         @action="openAdd"
       />
 
@@ -356,7 +380,7 @@ onPullDownRefresh(async () => {
             :key="record.id"
             :record="record"
             selectable
-            :selected="selectedIds.includes(record.id)"
+            :selected="selectedSet.has(record.id)"
             pending
             :location-name="record.locationId ? names[record.locationId] || '' : ''"
             @toggle="toggleSelect(record.id)"
@@ -390,13 +414,9 @@ onPullDownRefresh(async () => {
         </view>
       </view>
 
-      <view v-if="tab === 'PENDING'" class="fab" :class="{ lifted: selectedIds.length > 0 }" @tap="openAdd">
-        <uni-icons type="plusempty" size="26" color="#ffffff" />
-      </view>
-
-      <restock-add-sheet v-model:visible="addVisible" @done="onAdded" />
-      <restock-add-sheet v-model:visible="editVisible" :record="editingRecord" @done="onAdded" />
-      <purchase-sheet v-model:visible="purchasing" :records="selectedRecords" @done="onPurchased" />
+      <restock-add-sheet v-if="addVisible" v-model:visible="addVisible" @done="refreshAfterChange" />
+      <restock-add-sheet v-if="editVisible" v-model:visible="editVisible" :record="editingRecord" @done="refreshAfterChange" />
+      <purchase-sheet v-if="purchasing" v-model:visible="purchasing" :records="selectedRecords" @done="onPurchased" />
       <restock-poster-sheet
         v-if="posterVisible"
         v-model:visible="posterVisible"
@@ -444,15 +464,36 @@ onPullDownRefresh(async () => {
 }
 
 .checklist-bar {
+  position: sticky;
+  top: var(--window-top, 0px);
+  z-index: 10;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8rpx 4rpx 16rpx;
+  padding: 14rpx 20rpx;
+  margin: 10rpx 0 24rpx;
+  background: $green-l;
+  border-radius: 28rpx;
 }
 
+.progress-copy { flex: 1; margin-right: 14rpx; }
+.progress-track {
+  margin-top: 12rpx;
+  background: $card;
+  height: 10rpx;
+  border-radius: $radius-pill;
+  overflow: hidden;
+}
+.progress-fill {
+  background: $green;
+  height: 100%;
+  border-radius: $radius-pill;
+  transition: width .22s ease;
+}
 .checklist-summary {
-  font-size: 23rpx;
-  color: $ink3;
+  font-size: 26rpx;
+  font-weight: 600;
+  color: $green-d;
 }
 
 .select-all-link {
@@ -508,6 +549,9 @@ onPullDownRefresh(async () => {
   left: 0;
   right: 0;
   bottom: 0;
+  /* #ifdef H5 */
+  bottom: var(--window-bottom, 0px);
+  /* #endif */
   background: $card;
   padding: 20rpx 32rpx calc(20rpx + env(safe-area-inset-bottom));
   display: none;
@@ -546,7 +590,17 @@ onPullDownRefresh(async () => {
   flex-shrink: 0;
 }
 
-.fab.lifted {
-  bottom: calc(150rpx + env(safe-area-inset-bottom));
+.add-pending {
+  display: flex;
+  align-items: center;
+  margin-left: 18rpx;
+  padding: 12rpx 18rpx;
+  gap: 6rpx;
+  background: $green;
+  color: $card;
+  border-radius: $radius-pill;
+  font-size: 24rpx;
+  font-weight: 600;
 }
+.add-pending:active { opacity: .78; }
 </style>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { usageRing } from '@/utils/usageRing'
+import ListSkeleton from '@/components/ListSkeleton.vue'
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { getStatsOverview } from './api'
@@ -20,6 +22,7 @@ const loading = ref(true)
 const error = ref('')
 let requestId = 0
 
+const ring = computed(() => overview.value && usageRing(overview.value.topItems, overview.value.selectedItemId))
 const maxTrend = computed(() => {
   const values = overview.value?.trend.map((point) => Number(point.amount || 0)) || []
   return Math.max(1, ...values)
@@ -73,7 +76,7 @@ function onItemChange(event: { detail: { value: string | number } }): void {
 
 function barHeight(amount: number): string {
   const ratio = Number(amount || 0) / maxTrend.value
-  return `${Math.max(4, Math.round(ratio * 180))}rpx`
+  return `${ratio > 0 ? Math.max(4, Math.round(ratio * 168)) : 0}rpx`
 }
 
 function rankWidth(count: number): string {
@@ -101,8 +104,8 @@ onShow(() => {
       </view>
     </view>
 
-    <view v-if="loading && !overview" class="loading-tip">统计中…</view>
-    <error-state v-else-if="error && !overview" :message="error" @retry="load()" />
+    <list-skeleton v-if="loading" />
+    <error-state v-else-if="error" :message="error" @retry="load()" />
     <template v-else-if="overview">
       <view class="summary-grid">
         <view class="summary-card card">
@@ -111,7 +114,7 @@ onShow(() => {
             <text class="summary-symbol">¥</text>
             <text class="summary-value">{{ formatMoney(overview.spend) || '0.00' }}</text>
           </view>
-          <text class="summary-tip">按已记录采购金额统计，数据可能不完整</text>
+          <text class="summary-tip">{{ overview.spendIncomplete ? '部分采购未记录金额' : '按已记录采购金额统计' }}</text>
         </view>
         <view class="summary-card card">
           <text class="summary-label">物品种类</text>
@@ -119,7 +122,7 @@ onShow(() => {
             <text class="summary-value">{{ overview.itemCount }}</text>
             <text class="summary-unit">种</text>
           </view>
-          <text class="summary-tip">当前在用的物品数量</text>
+          <text class="summary-tip">当前在用的物品种类</text>
         </view>
       </view>
 
@@ -140,7 +143,17 @@ onShow(() => {
             </view>
           </picker>
         </view>
-        <text class="trend-unit">单位：{{ overview.trendUnit || '—' }}</text>
+        <view v-if="ring" class="usage-summary">
+          <view class="ring">
+            <image class="ring-art" :src="ring.uri" mode="aspectFit" />
+            <text class="ring-number">{{ ring.percent }}%</text>
+          </view>
+          <view class="ring-copy">
+            <text class="ring-title">使用 {{ ring.count }} 次</text>
+            <text class="ring-note">排行内物品共使用 {{ ring.total }} 次</text>
+          </view>
+        </view>
+        <text v-if="overview.trend.length" class="trend-unit">消耗量（{{ overview.trendUnit || '单位未设置' }}）</text>
         <scroll-view v-if="overview.trend.length" class="chart" scroll-x>
           <view class="chart-inner">
             <view v-for="point in overview.trend" :key="point.bucket" class="bar-col">
@@ -156,10 +169,11 @@ onShow(() => {
         <empty-state v-else text="所选周期内暂无使用记录" />
       </view>
 
-      <view class="card rank-card">
+      <view v-if="overview.topItems.length" class="card rank-card">
         <text class="card-title">使用排行</text>
-        <view v-if="overview.topItems.length" class="rank-list">
-          <view v-for="(item, index) in overview.topItems" :key="item.itemId" class="rank-row">
+        <text class="rank-help">点选物品查看消耗趋势</text>
+        <view class="rank-list">
+          <view v-for="(item, index) in overview.topItems" :key="item.itemId" class="rank-row" :class="{ chosen: overview.selectedItemId === item.itemId }" @tap="load(item.itemId)">
             <text class="rank-index" :class="{ top: index < 3 }">{{ index + 1 }}</text>
             <view class="rank-main">
               <view class="rank-head">
@@ -172,7 +186,6 @@ onShow(() => {
             </view>
           </view>
         </view>
-        <empty-state v-else text="所选周期内暂无使用记录" />
       </view>
     </template>
   </view>
@@ -225,7 +238,11 @@ onShow(() => {
   min-width: 0;
 }
 
+.summary-card:first-child { background: $green-l; }
+.summary-card:first-child .summary-value { color: $green-d; }
 .summary-card + .summary-card {
+  margin-top: 0;
+  background: $amber-l;
   margin-left: 20rpx;
 }
 
@@ -247,7 +264,9 @@ onShow(() => {
 }
 
 .summary-value {
-  font-size: 48rpx;
+  font-size: 40rpx;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-weight: 700;
   color: $ink;
   line-height: 1.1;
@@ -322,15 +341,15 @@ onShow(() => {
 }
 
 .bar-col {
-  width: 54rpx;
-  flex-shrink: 0;
+  min-width: 74rpx;
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
   align-items: center;
 }
 
 .bar-area {
-  height: 190rpx;
+  height: 208rpx;
   display: flex;
   align-items: flex-end;
 }
@@ -347,7 +366,7 @@ onShow(() => {
   top: -26rpx;
   left: 50%;
   transform: translateX(-50%);
-  font-size: 18rpx;
+  font-size: 21rpx;
   color: $ink3;
   white-space: nowrap;
 }
@@ -421,4 +440,22 @@ onShow(() => {
   border-radius: 6rpx;
   background: linear-gradient(90deg, $green, $green-d);
 }
+.usage-summary { display: flex; align-items: center; gap: 24rpx; margin-top: 18rpx; }
+.ring { width: 142rpx; height: 142rpx; position: relative; flex: none; }
+.ring-art { width: 100%; height: 100%; }
+.ring-number {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  text-align: center;
+  line-height: 142rpx;
+  font-size: 28rpx;
+  font-weight: bold;
+  color: $green-d;
+}
+.ring-title { display: block; font-size: 32rpx; font-weight: 600; }
+.ring-note, .rank-help { display: block; font-size: 23rpx; color: $ink2; margin-top: 6rpx; }
+.rank-row.chosen .rank-name { color: $green-d; font-weight: 700; }
+.rank-row:active { opacity: .65; }
 </style>

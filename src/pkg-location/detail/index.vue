@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { roomArt } from '@/utils/roomArt'
+import { itemArt } from '@/utils/itemArt'
+import ListSkeleton from '@/components/ListSkeleton.vue'
+import { ref, computed } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { deleteLocation, getLocation } from '@/api/location'
 import type { LocationDetail } from '@/types/location'
@@ -21,6 +24,10 @@ const catalog = useCatalogStore()
 const user = useUserStore()
 const locationId = ref(0)
 const detail = ref<LocationDetail | null>(null)
+const scene = computed(() => detail.value && roomArt(detail.value.name, detail.value.type))
+const illustratedItems = computed(() => (detail.value?.items || []).map(item => ({
+  ...item, art: itemArt(item.name)
+})))
 const loading = ref(true)
 const error = ref('')
 const strategyVisible = ref(false)
@@ -162,14 +169,15 @@ onShow(reload)
 
 <template>
   <view class="page location-detail">
-    <view v-if="loading" class="loading-tip">加载中…</view>
+    <list-skeleton v-if="loading" />
     <error-state v-else-if="error && !detail" :message="error" @retry="reload" />
     <template v-else-if="detail">
       <location-breadcrumb :names="detail.pathNames" @select="onCrumb" />
 
-      <view class="hero card">
+      <view class="hero card" :style="{ backgroundColor: scene?.background || '#ffffff' }">
         <view class="hero-head">
-          <location-icon :type="detail.type" size="lg" />
+          <image v-if="scene" class="room-picture" :src="scene.uri" mode="aspectFit" />
+          <location-icon v-else :type="detail.type" size="lg" />
 
           <view class="hero-main">
             <view class="hero-title-row">
@@ -231,7 +239,8 @@ onShow(reload)
           <text class="card-link" @tap="goCreateItemHere">+ 记一件</text>
         </view>
         <view v-if="detail.items.length === 0" class="muted empty-line">该位置当前没有直接存放的物品</view>
-        <view v-for="entry in detail.items" :key="entry.itemId" class="item-row" @tap="goItem(entry.itemId)">
+        <view v-for="entry in illustratedItems" :key="entry.itemId" class="item-row" @tap="goItem(entry.itemId)">
+          <image v-if="entry.art" :src="entry.art.uri" mode="aspectFit" class="small-art" :style="{ backgroundColor: entry.art.bg }" />
           <view class="item-main">
             <text class="item-name">{{ entry.name }}</text>
             <view class="item-meta">
@@ -311,6 +320,8 @@ onShow(reload)
 }
 
 .hero-title-row {
+  flex-wrap: wrap;
+  row-gap: 8rpx;
   display: flex;
   align-items: center;
 }
@@ -319,10 +330,7 @@ onShow(reload)
   font-size: 34rpx;
   font-weight: 700;
   color: $ink;
-  max-width: 240rpx;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  word-break: break-all;
 }
 
 .type-tag {
@@ -364,6 +372,9 @@ onShow(reload)
 }
 
 .stat-row {
+  background: rgba(255,255,255,.73);
+  padding: 18rpx 0;
+  border-radius: 24rpx;
   display: flex;
   margin-top: 28rpx;
 }
@@ -530,4 +541,7 @@ onShow(reload)
 .strategy-second {
   margin-top: 16rpx;
 }
+.room-picture { width: 164rpx; height: 124rpx; flex: none; }
+.small-art { width: 74rpx; height: 74rpx; margin-right: 16rpx; border-radius: 20rpx; flex: none; }
+.hero .sticker-pill { background: $card; }
 </style>

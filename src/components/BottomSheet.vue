@@ -27,11 +27,11 @@ function close(): void {
       <view class="sheet-grabber" />
       <view class="sheet-head">
         <text class="sheet-title">{{ title }}</text>
-        <view v-if="closable" class="sheet-close" @tap="close">
+        <view v-if="closable" class="sheet-close" aria-role="button" aria-label="关闭" @tap="close">
           <uni-icons type="closeempty" size="20" color="#655e54" />
         </view>
       </view>
-      <scroll-view scroll-y class="sheet-body">
+      <scroll-view scroll-y class="sheet-body" :show-scrollbar="false">
         <slot />
       </scroll-view>
       <view class="sheet-foot">
@@ -56,13 +56,16 @@ function close(): void {
 
 .sheet {
   width: 100%;
-  max-height: 82vh;
+  max-height: 88vh;
+  box-shadow: 0 -12rpx 60rpx rgba(45,36,23,.12);
   background: $card;
   border-radius: 40rpx 40rpx 0 0;
   display: flex;
   flex-direction: column;
   animation: slide-up 0.2s ease-out;
 }
+
+.sheet-grabber, .sheet-head, .sheet-foot { flex: none; }
 
 .sheet-grabber {
   width: 72rpx;
@@ -76,10 +79,14 @@ function close(): void {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16rpx 32rpx 12rpx;
+  padding: 12rpx 26rpx 18rpx 32rpx;
+  gap: 16rpx;
+  border-bottom: 1px solid $line;
 }
 
 .sheet-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 32rpx;
   font-weight: 600;
   color: $ink;
@@ -90,16 +97,22 @@ function close(): void {
   height: 72rpx;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: center;
+  flex: none;
+  border-radius: 50%;
+  background: $surface-subtle;
 }
 
 .sheet-body {
-  max-height: 62vh;
+  min-height: 0;
+  max-height: 59vh;
+  margin-top: 14rpx;
   padding: 0 32rpx;
   box-sizing: border-box;
 }
 
 .sheet-foot {
+  border-top: 1px solid $line;
   padding: 20rpx 32rpx calc(24rpx + env(safe-area-inset-bottom));
 }
 
@@ -113,4 +126,6 @@ function close(): void {
     opacity: 1;
   }
 }
+.sheet-close:active { background: $line; }
+@media (prefers-reduced-motion: reduce) { .sheet { animation: none; } }
 </style>

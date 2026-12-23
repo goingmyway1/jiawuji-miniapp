@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import GuiguiMascot from '@/components/GuiguiMascot.vue'
+import ListSkeleton from '@/components/ListSkeleton.vue'
+import { computed, ref, watch } from 'vue'
 import { onShareAppMessage, onShow } from '@dcloudio/uni-app'
+import { useInviteCode } from '@/composables/useInviteCode'
 import { refreshInviteCode } from '@/api/family'
 import { useUserStore } from '@/stores/user'
 import { formatDate } from '@/utils/format'
@@ -12,6 +15,7 @@ const loading = ref(true)
 const error = ref('')
 
 const family = computed(() => user.family)
+const { expired, copyCode, validCode } = useInviteCode()
 
 async function load(): Promise<void> {
   loading.value = true
@@ -30,16 +34,6 @@ async function load(): Promise<void> {
   }
 }
 
-function copyCode(): void {
-  if (!family.value) {
-    return
-  }
-  uni.setClipboardData({
-    data: family.value.inviteCode,
-    success: () => toast('邀请码已复制')
-  })
-}
-
 async function onRefresh(): Promise<void> {
   const ok = await confirm('刷新后旧邀请码立即失效，确定继续吗？', '刷新邀请码')
   if (!ok) {
@@ -54,20 +48,42 @@ async function onRefresh(): Promise<void> {
   }
 }
 
-onShareAppMessage(() => ({
-  title: `${family.value?.name || '我的家'} 邀请你加入物有所家`,
-  path: `/pages/family-setup/index?inviteCode=${family.value?.inviteCode || ''}`
-}))
+// 邀请码失效后，连同右上角系统分享入口一起关闭。
+watch(expired, value => {
+  // #ifdef MP-WEIXIN
+  if (value) uni.hideShareMenu({})
+  else uni.showShareMenu({ menus: ['shareAppMessage'] })
+  // #endif
+}, { immediate: true })
+
+onShareAppMessage(() => {
+  const code = validCode()
+  if (!code) return { title: '物有所家', path: '/pages/home/index' }
+  return {
+    title: `${family.value?.name || '我的家'} 邀请你加入物有所家`,
+    imageUrl: '/static/brand/invite.png',
+    path: `/pages/family-setup/index?inviteCode=${code}`
+  }
+})
 
 onShow(load)
 </script>
 
 <template>
   <view class="page invite-page">
-    <view v-if="loading" class="loading-tip">加载中…</view>
+    <list-skeleton v-if="loading" />
     <error-state v-else-if="error" :message="error" @retry="load" />
     <template v-else-if="family">
-      <view class="card code-card">
+      <view class="invite-brand">
+        <guigui-mascot :size="124" lively />
+        <text class="invite-family">{{ family.name }}</text>
+      </view>
+      <view v-if="expired" class="card code-card">
+        <text class="code-label">家庭邀请码已过期</text>
+        <text class="code-expire">{{ user.canManage ? '刷新后即可邀请家人加入' : '请联系家庭管理员刷新邀请码' }}</text>
+        <view v-if="user.canManage" class="btn btn-primary renew" @tap="onRefresh">刷新邀请码</view>
+      </view>
+      <view v-else class="card code-card">
         <text class="code-label">家庭邀请码</text>
         <text class="code-value">{{ family.inviteCode }}</text>
         <text class="code-expire">有效期至 {{ formatDate(family.inviteCodeExpireAt) }}</text>
@@ -84,7 +100,7 @@ onShow(load)
         <text class="tips-line">3. 邀请码过期后，管理员可刷新生成新的邀请码</text>
       </view>
 
-      <view v-if="user.canManage" class="refresh-wrap">
+      <view v-if="user.canManage && !expired" class="refresh-wrap">
         <text class="refresh-link" @tap="onRefresh">刷新邀请码</text>
       </view>
     </template>
@@ -92,6 +108,8 @@ onShow(load)
 </template>
 
 <style scoped lang="scss">
+.renew { margin-top: 28rpx; min-width: 300rpx; padding: 0 40rpx; }
+
 .invite-page {
   padding-top: 24rpx;
 }
@@ -187,4 +205,7 @@ onShow(load)
   color: $green-d;
   padding: 16rpx;
 }
+.invite-brand { display: flex; align-items: center; gap: 20rpx; margin: 8rpx 0 24rpx; }
+.invite-family { flex: 1; min-width: 0; word-break: break-all; font-weight: 700; font-size: 36rpx; }
+.invite-page .code-card { background: linear-gradient(145deg, #e5f2e9, $card 75%); }
 </style>

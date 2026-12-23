@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ListSkeleton from '@/components/ListSkeleton.vue'
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { listItems } from '@/api/item'
@@ -183,7 +184,7 @@ onShow(loadAllItems)
       </view>
     </scroll-view>
 
-    <view v-if="loading" class="loading-tip">正在比对家里库存…</view>
+    <list-skeleton v-if="loading" />
     <error-state v-else-if="error" :message="error" @retry="loadAllItems" />
     <template v-else>
       <!-- 备齐进度主卡 -->
