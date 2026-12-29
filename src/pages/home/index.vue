@@ -258,6 +258,7 @@ function onUseDone(result: CommandResult): void {
   showUndo({
     itemId: result.itemId,
     logId: result.logId,
+    undoRemainingMs: result.undoRemainingMs,
     message: `已记录使用 · 剩 ${quantityText(result.quantity, result.unit)}`
   })
   refresh()
@@ -497,7 +498,7 @@ onPullDownRefresh(async () => {
     <use-sheet v-if="useVisible" v-model:visible="useVisible" :default-amount="1" @done="onUseDone" />
     <inbound-sheet v-if="inboundVisible" v-model:visible="inboundVisible" @done="onInboundDone" />
     <restock-add-sheet v-if="restockVisible" v-model:visible="restockVisible" @done="onRestockDone" />
-    <undo-bar :log-id="undoState.logId" :visible="undoState.visible" :message="undoState.message" @undo="undo" />
+    <undo-bar :log-id="undoState.logId" :duration-ms="undoState.durationMs" :visible="undoState.visible" :message="undoState.message" @undo="undo" />
   </view>
 </template>
 

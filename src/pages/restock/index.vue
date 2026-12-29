@@ -4,7 +4,7 @@ import { onPullDownRefresh, onShareAppMessage, onShow } from '@dcloudio/uni-app'
 import { getDataRevision } from '@/utils/request'
 import { listItems } from '@/api/item'
 import { cancelRestock, listRestock, stockRestock } from '@/api/restock'
-import type { Category, ItemSummary } from '@/types/item'
+import type { Category } from '@/types/item'
 import type { PurchaseResult, RestockStatus, RestockView } from '@/types/restock'
 import type { FlatLocation } from '@/types/location'
 import { formatMoney } from '@/utils/format'
@@ -14,6 +14,7 @@ import { useUserStore } from '@/stores/user'
 import { ensureLogin } from '@/utils/authGuard'
 import { loadFlatLocations, locationNameMap } from '@/utils/locationTree'
 import { idempotencyKey } from '@/utils/idempotency'
+import { ApiError } from '@/utils/request'
 import { confirm, errorMessage, successToast, toast, toastError } from '@/utils/ui'
 import FilterChips from '@/components/FilterChips.vue'
 import CategoryIcon from '@/components/CategoryIcon.vue'
@@ -93,7 +94,9 @@ const groupedPending = computed<RestockGroup[]>(() => {
   const buckets = new Map<string, RestockGroup>()
   for (const record of list.value) {
     const catId = record.itemId ? itemCategoryMap.value[record.itemId] : undefined
-    const cat = catId ? catById.get(catId) : undefined
+    const cat = record.categoryId && record.categoryName
+      ? { id: record.categoryId, name: record.categoryName, iconKey: record.categoryIconKey || 'daily' }
+      : record.categoryId === undefined && catId ? catById.get(catId) : undefined
     const key = cat ? `cat_${cat.id}` : 'manual_temp'
     const existing = buckets.get(key)
     if (existing) {
@@ -115,25 +118,34 @@ let mappedRevision = -1
 let mappedIds = new Set<number>()
 
 async function loadItemCategories(sequence: number): Promise<void> {
-  const ids = list.value.map(record => record.itemId).filter((id): id is number => id !== null)
+  const ids = list.value.filter(record => record.categoryId === undefined).map(record => record.itemId).filter((id): id is number => id !== null)
   if (!ids.length) return
   const revision = getDataRevision()
   if (mappedRevision === revision && Date.now() - mappedAt < 60000 &&
       ids.every(id => mappedIds.has(id))) return
   try {
-    const [groups, res] = await Promise.all([
+    const remaining = new Set(ids)
+    const map: Record<number, number> = {}
+    const [groups] = await Promise.all([
       catalog.loadCategories(),
-      listItems({ includeArchived: true, page: 1, size: 100 })
+      (async () => {
+        let count = 0
+        for (let page = 1; remaining.size; page++) {
+          const res = await listItems({ includeArchived: true, page, size: 100 })
+          if (sequence !== loadSequence) return
+          for (const item of res.list) {
+            if (remaining.delete(item.id)) map[item.id] = item.categoryId
+          }
+          count += res.list.length
+          if (!res.list.length || count >= res.total) break
+        }
+      })()
     ])
     if (sequence !== loadSequence) return
     categories.value = groups
     mappedIds = new Set(ids)
     mappedRevision = revision
     mappedAt = Date.now()
-    const map: Record<number, number> = {}
-    res.list.forEach((it: ItemSummary) => {
-      map[it.id] = it.categoryId
-    })
     itemCategoryMap.value = map
   } catch {
     // 分类映射加载失败时自动退回默认分组，不阻塞主列表
@@ -149,12 +161,12 @@ async function load(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
+    const countRead = tab.value === 'PENDING' ? restockStore.beginCountRead() : 0
     const records = await listRestock(tab.value)
     if (sequence !== loadSequence) return
     list.value = records
     if (tab.value === 'PENDING') {
-      restockStore.pendingCount = list.value.length
-      restockStore.syncTabBarBadge()
+      restockStore.applyCount(countRead, list.value.length)
       const available = new Set(records.map(record => record.id))
       selectedIds.value = selectedIds.value.filter(id => available.has(id))
     }
@@ -224,7 +236,11 @@ async function onCancel(id: number): Promise<void> {
   }
 }
 
+const stockKeys = new Map<number, string>()
+const stocking = new Set<number>()
+
 async function onStock(id: number): Promise<void> {
+  if (stocking.has(id)) return
   const record = list.value.find((item) => item.id === id)
   if (!record) {
     return
@@ -233,14 +249,22 @@ async function onStock(id: number): Promise<void> {
   if (!ok) {
     return
   }
+  if (stocking.has(id)) return
+  stocking.add(id)
+  const key = stockKeys.get(id) ?? idempotencyKey()
   try {
-    await stockRestock(record.id, idempotencyKey())
+    await stockRestock(record.id, key)
+    stockKeys.delete(id)
     successToast('已入库')
     catalog.markItemsDirty()
     catalog.markLocationsDirty()
     refreshAfterChange()
   } catch (err) {
+    if (err instanceof ApiError && err.code === -1) stockKeys.set(id, key)
+    else stockKeys.delete(id)
     toastError(err, '入库失败')
+  } finally {
+    stocking.delete(id)
   }
 }
 

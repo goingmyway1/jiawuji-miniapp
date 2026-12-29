@@ -33,13 +33,14 @@ async function init(): Promise<void> {
   loadError.value = ''
   try {
     if (mode.value === 'edit' && locationId.value) {
-      const detail = await getLocation(locationId.value)
+      const [detail, flat] = await Promise.all([
+        getLocation(locationId.value), loadFlatLocations(true)
+      ])
       name.value = detail.name
       type.value = detail.type
       parentId.value = detail.parentId
       description.value = detail.description || ''
       sortOrder.value = String(detail.sortOrder)
-      const flat = await loadFlatLocations(true)
       excludeIds.value = flat
         .filter((item) => item.path.startsWith(detail.path))
         .map((item) => item.id)

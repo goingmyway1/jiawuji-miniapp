@@ -83,6 +83,7 @@ export function useHome() {
       }).catch(() => undefined)
     }
     try {
+      const countRead = restock.beginCountRead()
       const result = await getHomeOverview()
       if (current !== sequence) return
       if (result.family.id !== user.family?.id) activities.value = []
@@ -90,8 +91,7 @@ export function useHome() {
       user.user = { ...result.profile, avatar: user.user?.avatar || '' }
       lastSuccess = Date.now()
       overview.value = result
-      restock.pendingCount = result.counts.pendingCount
-      restock.syncTabBarBadge()
+      restock.applyCount(countRead, result.counts.pendingCount)
       saveHomeCache(result.family.id, result.counts)
       void loadActivities(current, result.family.id)
     } catch (error) {

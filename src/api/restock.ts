@@ -1,4 +1,4 @@
-import { request } from '@/utils/request'
+import { ApiError, request } from '@/utils/request'
 import { buildQuery } from './query'
 import type {
   BatchRestockResult,
@@ -9,6 +9,15 @@ import type {
   RestockUpdatePayload,
   RestockView
 } from '@/types/restock'
+
+export async function getPendingCount(): Promise<number> {
+  try {
+    return await request<number>('/restock/pending-count')
+  } catch (error) {
+    if (!(error instanceof ApiError) || (error.status !== 404 && error.status !== 405)) throw error
+    return (await listRestock('PENDING')).length
+  }
+}
 
 export function listRestock(status?: RestockStatus): Promise<RestockView[]> {
   return request<RestockView[]>(`/restock${buildQuery({ status })}`)

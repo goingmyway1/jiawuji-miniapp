@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { listRestock } from '@/api/restock'
+import { getPendingCount } from '@/api/restock'
 import { tabBar } from '@/pages.json'
 
 const tabRoutes = tabBar.list.map(item => item.pagePath)
@@ -14,7 +14,8 @@ function onBadgeFailure(error: { errMsg: string }): void {
 
 export const useRestockStore = defineStore('restock', {
   state: () => ({
-    pendingCount: 0
+    pendingCount: 0,
+    countSequence: 0
   }),
   actions: {
     syncTabBarBadge(): void {
@@ -30,14 +31,21 @@ export const useRestockStore = defineStore('restock', {
         uni.removeTabBarBadge(options)
       }
     },
-    async refreshPendingCount(): Promise<void> {
-      try {
-        const list = await listRestock('PENDING')
-        this.pendingCount = list.length
-      } catch {
-        return
-      }
+    beginCountRead(): number {
+      return ++this.countSequence
+    },
+    applyCount(sequence: number, count: number): void {
+      if (sequence !== this.countSequence) return
+      this.pendingCount = count
       this.syncTabBarBadge()
+    },
+    async refreshPendingCount(): Promise<void> {
+      const sequence = this.beginCountRead()
+      try {
+        this.applyCount(sequence, await getPendingCount())
+      } catch {
+        // 保留上次成功的数量，下一次首页或清单刷新时同步。
+      }
     }
   }
 })

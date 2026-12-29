@@ -29,7 +29,9 @@ const locationId = ref<number | null>(props.item?.locationId ?? null)
 const price = ref('')
 const expiryDate = ref('')
 const note = ref('')
-const { submitting, submit, reset } = useIdempotentSubmit()
+const { submitting, submit, reset } = useIdempotentSubmit(() => [
+  selected.value?.id, amount.value, locationId.value, price.value, expiryDate.value, note.value
+])
 
 const unit = computed(() => selected.value?.unit || '')
 const integer = computed(() => isCountUnit(unit.value))

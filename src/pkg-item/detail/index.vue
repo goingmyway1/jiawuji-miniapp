@@ -24,7 +24,7 @@ import {
   todayString
 } from '@/utils/format'
 import { ensureLogin } from '@/utils/authGuard'
-import { idempotencyKey } from '@/utils/idempotency'
+import { useIdempotentSubmit } from '@/composables/useIdempotentSubmit'
 import { ApiError } from '@/utils/request'
 import { confirm, errorMessage, toast, toastError } from '@/utils/ui'
 import { useCatalogStore } from '@/stores/catalog'
@@ -68,7 +68,11 @@ const paoSaving = ref(false)
 // 周期换新快捷弹窗
 const replaceVisible = ref(false)
 const deductSpare = ref(false)
-const replaceSaving = ref(false)
+const replaceDate = ref('')
+const retryReplace = ref(false)
+const { submitting: replaceSaving, submit: submitReplace, reset: resetReplace } = useIdempotentSubmit(
+  () => [detail.value?.id, replaceDate.value, deductSpare.value]
+)
 
 const { state: undoState, show: showUndo, undo } = useUndo(() => {
   catalog.markItemsDirty()
@@ -194,7 +198,10 @@ function openReplaceSheet(): void {
   if (!ensureLogin() || !detail.value) {
     return
   }
-  deductSpare.value = Number(detail.value.quantity || 0) >= 1
+  if (!retryReplace.value) {
+    replaceDate.value = todayString()
+    deductSpare.value = Number(detail.value.quantity || 0) >= 1
+  }
   replaceVisible.value = true
 }
 
@@ -202,24 +209,21 @@ async function confirmReplace(): Promise<void> {
   if (!detail.value || replaceSaving.value) {
     return
   }
-  replaceSaving.value = true
+  const id = detail.value.id
   try {
-    detail.value = await replaceItem(
-      detail.value.id,
-      {
-        replacedDate: todayString(),
-        deductStock: deductSpare.value
-      },
-      deductSpare.value ? idempotencyKey() : undefined
-    )
+    detail.value = await submitReplace(key => replaceItem(id, {
+      replacedDate: replaceDate.value,
+      deductStock: deductSpare.value
+    }, key))
+    retryReplace.value = false
     catalog.markItemsDirty()
     restockStore.refreshPendingCount()
     replaceVisible.value = false
     toast('已完成换新并重置周期', 'success')
   } catch (err) {
+    retryReplace.value = err instanceof ApiError && err.code < 0
+    if (!retryReplace.value) resetReplace()
     toastError(err, '记录换新失败')
-  } finally {
-    replaceSaving.value = false
   }
 }
 
@@ -236,6 +240,7 @@ function onUsageDone(result: CommandResult): void {
   showUndo({
     itemId: result.itemId,
     logId: result.logId,
+    undoRemainingMs: result.undoRemainingMs,
     message: `已记录使用 · 剩 ${quantityText(result.quantity, result.unit)}`
   })
 }
@@ -529,7 +534,7 @@ onShow(reload)
       </view>
 
       <!-- 更多操作抽屉 -->
-      <bottom-sheet v-model:visible="moreVisible" title="更多操作">
+      <bottom-sheet v-if="moreVisible" v-model:visible="moreVisible" title="更多操作">
         <view class="menu-sheet">
           <view class="menu-row" @tap="goEdit">
             <text class="menu-label">编辑物品信息</text>
@@ -556,7 +561,7 @@ onShow(reload)
       </bottom-sheet>
 
       <!-- 标记今日开封 PAO 弹窗 -->
-      <bottom-sheet v-model:visible="paoVisible" title="标记今日开封">
+      <bottom-sheet v-if="paoVisible" v-model:visible="paoVisible" title="标记今日开封">
         <view class="pao-sheet">
           <text class="pao-desc">牛奶、酱料、护肤品等开封后容易变质，选择开封后需要在多少天内用完：</text>
           <view class="pao-grid">
@@ -588,45 +593,45 @@ onShow(reload)
       </bottom-sheet>
 
       <!-- 今日换新确认弹窗 -->
-      <bottom-sheet v-model:visible="replaceVisible" title="耗材换新打卡">
+      <bottom-sheet v-if="replaceVisible" v-model:visible="replaceVisible" :closable="!replaceSaving" title="耗材换新打卡">
         <view class="replace-sheet">
           <text class="pao-desc">
-            将上次换新日更新为今天（{{ todayString() }}），并重新开始 {{ detail.replaceCycleDays }} 天倒计时。
+            {{ retryReplace ? '上次提交结果未知，重试会核对原记录，不会重复扣减。' : '将上次换新日更新为 ' + replaceDate + '，并重新开始 ' + detail.replaceCycleDays + ' 天倒计时。' }}
           </text>
           <view v-if="detail.quantity >= 1" class="deduct-row">
             <view class="deduct-copy">
               <text class="deduct-title">同时扣减 1 {{ detail.unit }}备用库存</text>
               <text class="deduct-sub num-tabular">当前库存 {{ quantityText(detail.quantity, detail.unit) }}</text>
             </view>
-            <switch :checked="deductSpare" color="#2f7d57" @change="deductSpare = $event.detail.value" />
+            <switch :disabled="replaceSaving || retryReplace" :checked="deductSpare" color="#2f7d57" @change="deductSpare = $event.detail.value" />
           </view>
         </view>
         <template #footer>
           <view class="btn btn-primary" :class="{ disabled: replaceSaving }" @tap="confirmReplace">
-            {{ replaceSaving ? '处理中…' : '确认已完成换新' }}
+            {{ replaceSaving ? '处理中…' : retryReplace ? '重试上次换新' : '确认已完成换新' }}
           </view>
         </template>
       </bottom-sheet>
 
       <use-sheet
-        v-model:visible="useVisible"
+        v-if="useVisible" v-model:visible="useVisible"
         :item="detail"
         :default-amount="detail.defaultUsageAmount"
         @done="onUsageDone"
       />
-      <inbound-sheet v-model:visible="inboundVisible" :item="detail" @done="onInboundDone" />
-      <adjust-sheet v-model:visible="adjustVisible" :item="detail" @done="afterWrite" />
-      <discard-sheet v-model:visible="discardVisible" :item="detail" @done="afterWrite" />
-      <expire-sheet v-model:visible="expireVisible" :item="detail" @done="afterWrite" />
+      <inbound-sheet v-if="inboundVisible" v-model:visible="inboundVisible" :item="detail" @done="onInboundDone" />
+      <adjust-sheet v-if="adjustVisible" v-model:visible="adjustVisible" :item="detail" @done="afterWrite" />
+      <discard-sheet v-if="discardVisible" v-model:visible="discardVisible" :item="detail" @done="afterWrite" />
+      <expire-sheet v-if="expireVisible" v-model:visible="expireVisible" :item="detail" @done="afterWrite" />
       <move-sheet
-        v-model:visible="moveVisible"
+        v-if="moveVisible" v-model:visible="moveVisible"
         :item-id="detail.id"
         :item-name="detail.name"
         :current-location-id="detail.locationId"
         @done="afterWrite"
       />
-      <restock-add-sheet v-model:visible="restockVisible" :item="detail" @done="onRestockDone" />
-      <undo-bar above-actions :log-id="undoState.logId" :visible="undoState.visible" :message="undoState.message" @undo="undo" />
+      <restock-add-sheet v-if="restockVisible" v-model:visible="restockVisible" :item="detail" @done="onRestockDone" />
+      <undo-bar above-actions :log-id="undoState.logId" :duration-ms="undoState.durationMs" :visible="undoState.visible" :message="undoState.message" @undo="undo" />
     </template>
   </view>
 </template>

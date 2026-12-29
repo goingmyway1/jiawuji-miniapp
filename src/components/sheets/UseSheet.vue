@@ -30,7 +30,9 @@ const emit = defineEmits<{
 const selected = ref<ItemSummary | null>(props.item)
 const amount = ref(props.defaultAmount > 0 ? props.defaultAmount : 1)
 const note = ref('')
-const { submitting, submit, reset } = useIdempotentSubmit()
+const { submitting, submit, reset } = useIdempotentSubmit(() => [
+  selected.value?.id, amount.value, note.value
+])
 
 const unit = computed(() => selected.value?.unit || '')
 const integer = computed(() => isCountUnit(unit.value))

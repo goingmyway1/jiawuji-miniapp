@@ -261,6 +261,7 @@ async function onQuickUse(item: ItemSummary): Promise<void> {
     showUndo({
       itemId: result.itemId,
       logId: result.logId,
+      undoRemainingMs: result.undoRemainingMs,
       message: `已用 ${quantityText(step, item.unit)} · 剩 ${quantityText(result.quantity, result.unit)}「${item.name}」`
     })
   } catch (err) {
@@ -468,7 +469,7 @@ onUnmounted(() => {
       </template>
     </bottom-sheet>
 
-    <undo-bar :log-id="undoState.logId" :visible="undoState.visible" :message="undoState.message" @undo="undo" />
+    <undo-bar :log-id="undoState.logId" :duration-ms="undoState.durationMs" :visible="undoState.visible" :message="undoState.message" @undo="undo" />
   </view>
 </template>
 

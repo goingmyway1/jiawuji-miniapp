@@ -2,9 +2,8 @@
 import ListSkeleton from '@/components/ListSkeleton.vue'
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { listItems } from '@/api/item'
+import { checklistItems, type ChecklistItem } from '@/api/item'
 import { batchCreateRestock } from '@/api/restock'
-import type { ItemSummary } from '@/types/item'
 import { ESSENTIAL_PACKS, type EssentialChecklistItem } from '@/utils/essentialPacks'
 import { formatLocationPath } from '@/utils/locationTree'
 import { expiryInfo, quantityText } from '@/utils/format'
@@ -15,13 +14,13 @@ import ErrorState from '@/components/ErrorState.vue'
 
 interface MatchedRow {
   entry: EssentialChecklistItem
-  matchedItem: ItemSummary | null
+  matchedItem: ChecklistItem | null
   state: 'READY' | 'LOW' | 'EXPIRED' | 'MISSING'
 }
 
 const restockStore = useRestockStore()
 const activePackKey = ref<'medicine' | 'emergency' | 'cleaning' | 'baby_pet'>('medicine')
-const familyItems = ref<ItemSummary[]>([])
+const familyItems = ref<ChecklistItem[]>([])
 const selectedKeys = ref<string[]>([])
 const loading = ref(true)
 const error = ref('')
@@ -31,7 +30,7 @@ const currentPack = computed(
   () => ESSENTIAL_PACKS.find((p) => p.key === activePackKey.value) || ESSENTIAL_PACKS[0]
 )
 
-function findMatchingItem(entry: EssentialChecklistItem): ItemSummary | null {
+function findMatchingItem(entry: EssentialChecklistItem): ChecklistItem | null {
   const candidates = [entry.name, ...entry.keywords].map((k) => k.toLowerCase())
   for (const item of familyItems.value) {
     const target = `${item.name} ${item.brand || ''}`.toLowerCase()
@@ -69,16 +68,7 @@ async function loadAllItems(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
-    const all: ItemSummary[] = []
-    let page = 1
-    let total = 0
-    do {
-      const res = await listItems({ page, size: 100 })
-      total = res.total
-      all.push(...res.list)
-      page += 1
-    } while (all.length < total && page <= 4)
-    familyItems.value = all
+    familyItems.value = await checklistItems()
     autoSelectMissing()
   } catch (err) {
     error.value = errorMessage(err)

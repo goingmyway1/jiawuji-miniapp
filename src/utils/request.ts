@@ -8,7 +8,7 @@ export interface ApiResult<T> {
 export class ApiError extends Error {
   readonly code: number
 
-  constructor(code: number, message: string) {
+  constructor(code: number, message: string, readonly status?: number) {
     super(message)
     this.name = 'ApiError'
     this.code = code
@@ -80,7 +80,7 @@ function redirectToLogin(): void {
 export function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const share = (!options.method || options.method === 'GET') && !options.data &&
     options.auth !== false && (path === '/categories' || path === '/locations/tree' ||
-    path === '/families/current' || path === '/restock?status=PENDING')
+    path === '/families/current' || path === '/restock?status=PENDING' || path === '/restock/pending-count')
   if (!share) return send<T>(path, options)
   const pending = pendingReads.get(path)
   if (pending) return pending as Promise<T>
@@ -117,6 +117,10 @@ function send<T>(path: string, options: RequestOptions): Promise<T> {
         if (res.statusCode === 401 || (body && body.code === 11001)) {
           redirectToLogin()
           reject(new ApiError(11001, body?.message || '登录已失效'))
+          return
+        }
+        if (res.statusCode === 404 || res.statusCode === 405) {
+          reject(new ApiError(body?.code || res.statusCode, body?.message || '接口不可用', res.statusCode))
           return
         }
         if (!body || typeof body.code !== 'number') {

@@ -5,6 +5,9 @@ export type PurchaseMode = 'STOCK' | 'MARK_ONLY'
 export interface RestockView {
   id: number
   itemId: number | null
+  categoryId?: number | null
+  categoryName?: string | null
+  categoryIconKey?: string | null
   name: string
   source: RestockSource
   quantity: number
@@ -58,6 +61,9 @@ export interface PurchasePayload {
 export interface PurchaseSuccessItem {
   id: number
   itemId: number | null
+  categoryId?: number | null
+  categoryName?: string | null
+  categoryIconKey?: string | null
   quantity: number
   stocked: boolean
 }

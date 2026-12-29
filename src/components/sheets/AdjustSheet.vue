@@ -19,7 +19,9 @@ const emit = defineEmits<{
 
 const target = ref(0)
 const reason = ref('')
-const { submitting, submit, reset } = useIdempotentSubmit()
+const { submitting, submit, reset } = useIdempotentSubmit(() => [
+  props.item?.id, target.value, reason.value.trim()
+])
 
 const unit = computed(() => props.item?.unit || '')
 const integer = computed(() => isCountUnit(unit.value))
@@ -33,7 +35,8 @@ watch(
       reason.value = ''
       reset()
     }
-  }
+  },
+  { immediate: true }
 )
 
 async function onConfirm(): Promise<void> {

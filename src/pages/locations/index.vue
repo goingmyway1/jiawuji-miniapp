@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { onPullDownRefresh, onShow } from '@dcloudio/uni-app'
 import { roomArt } from '@/utils/roomArt'
-import { listItems } from '@/api/item'
+import { locationAlerts } from '@/api/item'
 import type { FlatLocation, LocationType } from '@/types/location'
 import { LOCATION_TYPE_TEXT } from '@/utils/constants'
 import { loadFlatLocations, summarizeLocations } from '@/utils/locationTree'
@@ -130,18 +130,11 @@ async function load(force = false): Promise<void> {
   error.value = ''
   try {
     // 库存角标慢时，先展示位置树。
-    void Promise.all([
-      listItems({ status: 'LOW', page: 1, size: 100 }).catch(() => null),
-      listItems({ status: 'OUT', page: 1, size: 100 }).catch(() => null)
-    ]).then(([lowRes, outRes]) => {
+    void locationAlerts().then(alerts => {
       if (current !== loadSequence) return
-      lowLocIds.value = (lowRes?.list || [])
-        .map((i) => i.locationId)
-        .filter((id): id is number => typeof id === 'number' && id > 0)
-      outLocIds.value = (outRes?.list || [])
-        .map((i) => i.locationId)
-        .filter((id): id is number => typeof id === 'number' && id > 0)
-    })
+      lowLocIds.value = alerts.filter(a => !a.out).map(a => a.locationId)
+      outLocIds.value = alerts.filter(a => a.out).map(a => a.locationId)
+    }).catch(() => undefined)
     const nodes = await loadFlatLocations(force || dirty)
     if (current !== loadSequence) return
     allNodes.value = nodes

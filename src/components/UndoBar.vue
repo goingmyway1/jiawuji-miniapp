@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 
-const props = defineProps<{ aboveActions?: boolean; logId: number; visible: boolean; message: string }>()
+const props = defineProps<{ aboveActions?: boolean; logId: number; durationMs: number; visible: boolean; message: string }>()
 // 小程序端不会因动态 key 重新挂载组件，交替渲染进度条重启倒计时。
 const alternate = ref(false)
 watch(() => props.logId, () => { alternate.value = !alternate.value })
@@ -15,8 +15,8 @@ const emit = defineEmits<{ (e: 'undo'): void }>()
       <text class="undo-text">{{ message }}</text>
       <text class="undo-action" aria-role="button" @tap="emit('undo')">撤销</text>
     </view>
-    <view v-if="alternate" class="undo-progress" />
-    <view v-else class="undo-progress" />
+    <view v-if="alternate" class="undo-progress" :style="{ animationDuration: durationMs + 'ms' }" />
+    <view v-else class="undo-progress" :style="{ animationDuration: durationMs + 'ms' }" />
   </view>
 </template>
 

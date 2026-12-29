@@ -5,7 +5,7 @@ import { useInviteCode } from '@/composables/useInviteCode'
 import { refreshInviteCode, updateFamily } from '@/api/family'
 import { useRestockStore } from '@/stores/restock'
 import { useUserStore } from '@/stores/user'
-import { ApiError } from '@/utils/request'
+import { ApiError, getDataRevision } from '@/utils/request'
 import { FAMILY_ICON_OPTIONS, familyIcon } from '@/utils/constants'
 import { formatDate } from '@/utils/format'
 import { features } from '@/utils/features'
@@ -27,6 +27,7 @@ const familyName = ref('')
 const familyIconKey = ref('house')
 const saving = ref(false)
 let refreshing = false
+let lastRead: { familyId: number; revision: number; time: number } | undefined
 
 const family = computed(() => user.family)
 const { expired, copyCode } = useInviteCode()
@@ -85,16 +86,22 @@ async function load(): Promise<void> {
     loading.value = false
     return
   }
+  const revision = getDataRevision()
+  if (lastRead && lastRead.familyId === user.family?.id && lastRead.revision === revision &&
+      Date.now() - lastRead.time < 10000) return
   if (refreshing) {
     return
   }
   refreshing = true
   error.value = ''
   try {
-    const [result] = await Promise.all([
+    const [result, profileLoaded] = await Promise.all([
       user.loadFamily(),
-      user.loadProfile().catch(() => undefined)
+      user.loadProfile().then(() => true, () => false)
     ])
+    if (result && profileLoaded && revision === getDataRevision()) {
+      lastRead = { familyId: result.id, revision, time: Date.now() }
+    }
     if (!result) {
       uni.reLaunch({ url: '/pages/family-setup/index' })
     }

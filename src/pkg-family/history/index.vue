@@ -5,7 +5,7 @@ import { onLoad, onReachBottom } from '@dcloudio/uni-app'
 import dayjs from 'dayjs'
 import { listActivities } from '@/api/activity'
 import { getMembers } from '@/api/family'
-import { listItems } from '@/api/item'
+import { itemOptions } from '@/api/item'
 import type { ActivityGroup, ActivityItem } from '@/types/activity'
 import {
   ACTIVITY_ACTION_TEXT,
@@ -141,11 +141,11 @@ async function loadFilters(): Promise<void> {
       .catch(() => undefined)
   )
   tasks.push(
-    listItems({ sort: 'name', page: 1, size: 100 })
+    itemOptions()
       .then((result) => {
         items.value = [
           { label: '全部物品', value: null },
-          ...result.list.map((item) => ({ label: item.name, value: item.id }))
+          ...result.map((item) => ({ label: item.name, value: item.id }))
         ]
       })
       .catch(() => undefined)
@@ -153,8 +153,8 @@ async function loadFilters(): Promise<void> {
   await Promise.all(tasks)
 }
 
-onLoad(async () => {
-  await loadFilters()
+onLoad(() => {
+  void loadFilters()
   pager.refresh()
 })
 

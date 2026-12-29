@@ -5,6 +5,7 @@ import { idempotencyKey } from '@/utils/idempotency'
 import { undoUsage } from '@/api/item'
 
 export interface UndoState {
+  durationMs: number
   visible: boolean
   itemId: number
   logId: number
@@ -13,6 +14,7 @@ export interface UndoState {
 
 export function useUndo(onUndone?: () => void) {
   const state = reactive<UndoState>({
+    durationMs: 0,
     visible: false,
     itemId: 0,
     logId: 0,
@@ -34,8 +36,10 @@ export function useUndo(onUndone?: () => void) {
     state.visible = false
   }
 
-  function show(payload: { itemId: number; logId: number; message: string }): void {
-    clearTimer()
+  function show(payload: { itemId: number; logId: number; undoRemainingMs?: number; message: string }): void {
+    hide()
+    state.durationMs = payload.undoRemainingMs ?? 5000
+    if (state.durationMs <= 0) return
     key = idempotencyKey()
     state.itemId = payload.itemId
     state.logId = payload.logId
@@ -43,7 +47,7 @@ export function useUndo(onUndone?: () => void) {
     state.visible = true
     timer = setTimeout(() => {
       state.visible = false
-    }, 5000)
+    }, state.durationMs)
   }
 
   async function undo(): Promise<void> {

@@ -29,7 +29,9 @@ const emit = defineEmits<{
 const rows = ref<Row[]>([])
 const failed = ref<{ id: number; code: number; message: string }[]>([])
 const lastMode = ref<PurchaseMode | ''>('')
-const { submitting, submit, reset } = useIdempotentSubmit()
+const { submitting, submit, reset } = useIdempotentSubmit(() => [
+  lastMode.value, rows.value
+])
 
 const canSubmit = computed(() => rows.value.length > 0 && !submitting.value)
 
@@ -82,9 +84,6 @@ function updateRowLocation(id: number, value: number | null): void {
 async function onSubmit(mode: PurchaseMode): Promise<void> {
   if (!canSubmit.value) {
     return
-  }
-  if (lastMode.value && lastMode.value !== mode) {
-    reset()
   }
   lastMode.value = mode
   try {

@@ -25,7 +25,9 @@ const modes: { value: ExpireMode; label: string }[] = [
 
 const mode = ref<ExpireMode>('USE')
 const amount = ref(1)
-const { submitting, submit, reset } = useIdempotentSubmit()
+const { submitting, submit, reset } = useIdempotentSubmit(() => [
+  props.item?.id, mode.value, mode.value === 'MARK' ? null : amount.value
+])
 
 const unit = computed(() => props.item?.unit || '')
 const integer = computed(() => isCountUnit(unit.value))
@@ -46,7 +48,8 @@ watch(
       amount.value = 1
       reset()
     }
-  }
+  },
+  { immediate: true }
 )
 
 async function onConfirm(): Promise<void> {

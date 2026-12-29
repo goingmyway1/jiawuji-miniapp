@@ -18,7 +18,7 @@ import { addDays, computeEffectiveExpiryDate, normalizeQuantity, todayString } f
 import { idempotencyKey } from '@/utils/idempotency'
 import { loadFlatLocations } from '@/utils/locationTree'
 import { ApiError } from '@/utils/request'
-import { errorMessage, successToast, toast, toastError } from '@/utils/ui'
+import { confirm, errorMessage, successToast, toast, toastError } from '@/utils/ui'
 import { useCatalogStore } from '@/stores/catalog'
 import CategoryIcon from '@/components/CategoryIcon.vue'
 import ErrorState from '@/components/ErrorState.vue'
@@ -207,15 +207,16 @@ async function init(): Promise<void> {
   loadError.value = ''
   loadRecentLocationIds()
   try {
-    await Promise.all([
+    const [item] = await Promise.all([
+      isEdit.value && itemId.value ? getItem(itemId.value) : null,
       loadCategories(),
       loadFlatLocations().then((res) => {
         flatLocations.value = res
       }).catch(() => undefined)
     ])
-    if (isEdit.value && itemId.value) {
-      detail.value = await getItem(itemId.value)
-      fillForm(detail.value)
+    if (item) {
+      detail.value = item
+      fillForm(item)
     }
   } catch (err) {
     loadError.value = errorMessage(err)
@@ -387,8 +388,9 @@ async function onSubmit(continueAdding = false): Promise<void> {
     }
     rememberLocation(form.locationId)
     if (isEdit.value && itemId.value) {
-      await updateItem(itemId.value, payload)
-      if (detail.value && form.locationId !== detail.value.locationId) {
+      if (!detail.value) return
+      detail.value = await updateItem(itemId.value, payload, detail.value.version)
+      if (form.locationId !== detail.value.locationId) {
         await moveItem(itemId.value, form.locationId, idempotencyKey())
       }
       catalog.markItemsDirty()
@@ -412,7 +414,13 @@ async function onSubmit(continueAdding = false): Promise<void> {
       uni.redirectTo({ url: `/pkg-item/detail/index?id=${created.id}` })
     }, 300)
   } catch (err) {
-    if (err instanceof ApiError && err.code === 12020) {
+    if (err instanceof ApiError && err.code === 12021) {
+      formError.value = '物品已经更新，本次修改未保存。请核对后重新加载。'
+      if (await confirm('物品已发生变化。重新加载会替换当前输入，取消可保留表单供核对。', '保存冲突', '重新加载')) {
+        formError.value = ''
+        await init()
+      }
+    } else if (err instanceof ApiError && err.code === 12020) {
       formError.value = '已有库存记录，如需更换单位请归档后重建'
       toast(formError.value)
     } else {

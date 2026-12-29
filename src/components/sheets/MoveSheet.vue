@@ -21,7 +21,9 @@ const emit = defineEmits<{
 }>()
 
 const locationId = ref<number | null>(props.currentLocationId)
-const { submitting, submit, reset } = useIdempotentSubmit()
+const { submitting, submit, reset } = useIdempotentSubmit(() => [
+  props.itemId, locationId.value
+])
 
 watch(
   () => props.visible,
@@ -30,7 +32,8 @@ watch(
       locationId.value = props.currentLocationId
       reset()
     }
-  }
+  },
+  { immediate: true }
 )
 
 async function onConfirm(): Promise<void> {

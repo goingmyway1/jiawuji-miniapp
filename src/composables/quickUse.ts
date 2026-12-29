@@ -1,6 +1,7 @@
 import type { ItemSummary } from '@/types/item'
 import type { recordUsage } from '@/api/item'
 import { idempotencyKey } from '@/utils/idempotency'
+import { confirm } from '@/utils/ui'
 import { ApiError } from '@/utils/request'
 
 export function quickUseAmount(item: Pick<ItemSummary, 'quantity' | 'defaultUsageAmount'>): number {
@@ -20,11 +21,21 @@ export function createQuickUse() {
     pending.add(id)
     const retry = retries.get(id)
     const key = retry?.amount === amount ? retry.key : idempotencyKey()
-    retries.delete(id)
     try {
+      if (retry && retry.amount !== amount) {
+        const proceed = await confirm(
+          '上次使用 ' + retry.amount + ' 的结果未知。请先核对流水，确认后会再扣 ' + amount + '。',
+          '确认新增使用记录', '继续扣减'
+        )
+        if (!proceed) return
+      }
+      retries.delete(id)
       return await submit(id, { amount }, key)
     } catch (error) {
-      if (error instanceof ApiError && error.code === -1) retries.set(id, { amount, key })
+      if (error instanceof ApiError && error.code === -1) {
+        retries.set(id, { amount, key })
+        throw new ApiError(-1, '结果未知，再次点击可重试')
+      }
       throw error
     } finally {
       pending.delete(id)

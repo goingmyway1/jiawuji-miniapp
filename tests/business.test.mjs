@@ -292,7 +292,10 @@ test('撤销防止重复提交，旧请求成功不会关闭新提示', async ()
     }
   }))
   try {
-    bar.show({ itemId: 1, logId: 3, message: 'A' })
+    bar.show({ itemId: 1, logId: 2, message: '过期', undoRemainingMs: 0 })
+    assert.equal(bar.state.visible, false)
+    bar.show({ itemId: 1, logId: 3, message: 'A', undoRemainingMs: 1700 })
+    assert.equal(bar.state.durationMs, 1700)
     const first = bar.undo()
     await bar.undo()
     assert.equal(requests.length, 1)
@@ -403,4 +406,160 @@ test('位置倒序汇总保留多层物品数量，缺货优先于偏低，独�
   assert.deepEqual(result.get(4), { count: 5, alert: 'LOW' })
   assert.deepEqual(result.get(5), { count: 8, alert: '' })
   assert.equal(summarizeLocations(rows, [], []).get(1).alert, '')
+})
+
+test('库存弹窗弱网后阻止改参重发，恢复原参数仍可安全重试', async () => {
+  const { useIdempotentSubmit } = await load('composables/useIdempotentSubmit')
+  const form = { amount: 1, note: '纸巾' }
+  const { submit, submitting } = useIdempotentSubmit(() => [7, form])
+  const keys = []
+  const request = async key => {
+    keys.push(key)
+    if (keys.length === 1) throw new ApiError(-1, '网络异常')
+    return 2
+  }
+  await assert.rejects(submit(request), /结果未知/)
+  form.amount = 2
+  await assert.rejects(submit(request), /先核对/)
+  assert.equal(submitting.value, false)
+  assert.equal(keys.length, 1)
+  form.amount = 1
+  assert.equal(await submit(request), 2)
+  await submit(request)
+  assert.equal(keys[0], keys[1])
+  assert.notEqual(keys[1], keys[2])
+})
+
+test('角标请求只读取数量，较早的响应不会覆盖新清单', async () => {
+  const { calls, respond } = homeFixture()
+  const store = useRestockStore()
+  const earlier = store.refreshPendingCount()
+  assert.ok(calls[0].url.endsWith('/restock/pending-count'))
+  store.applyCount(store.beginCountRead(), 4)
+  respond(0, 2)
+  await earlier
+  assert.equal(store.pendingCount, 4)
+  const current = store.refreshPendingCount()
+  respond(1, 3)
+  await current
+  assert.equal(store.pendingCount, 3)
+})
+
+test('撤销窗口扣除网络耗时，不给过期重试重新计时', async () => {
+  const { recordUsage } = await load('api/item')
+  const { respond } = homeFixture()
+  const request = recordUsage(1, { amount: 1 }, 'a')
+  respond(0, { logId: 1, undoRemainingMs: 0 })
+  assert.equal((await request).undoRemainingMs, 0)
+  const retry = recordUsage(1, { amount: 1 }, 'b')
+  respond(1, { logId: 2, undoRemainingMs: 2000 })
+  const { undoRemainingMs } = await retry
+  assert.ok(undoRemainingMs > 0 && undoRemainingMs <= 1750)
+})
+
+test('快捷使用弱网后数量变化时，取消确认不会再次扣减', async () => {
+  const use = createQuickUse()
+  const keys = []
+  const submit = async (_id, _data, key) => {
+    keys.push(key)
+    if (keys.length === 1) throw new ApiError(-1, '超时')
+  }
+  globalThis.uni = { showModal: options => options.success({ confirm: false }) }
+  await assert.rejects(use(3, 2, submit))
+  await use(3, 1, submit)
+  assert.equal(keys.length, 1)
+  await use(3, 2, submit)
+  assert.equal(keys[1], keys[0])
+})
+
+test('编辑物品携带打开时的版本，冲突保留原表单', async () => {
+  const { updateItem } = await load('api/item')
+  const { calls } = homeFixture()
+  const form = { name: '改名', categoryId: 1, unit: '包' }
+  const request = updateItem(9, form, 0)
+  assert.equal(calls[0].method, 'PUT')
+  assert.deepEqual(calls[0].data, { ...form, version: 0 })
+  calls[0].success({ data: { code: 12021, message: '物品已更新' } })
+  await assert.rejects(request, { code: 12021 })
+  assert.equal(form.name, '改名')
+  assert.equal(calls.length, 1)
+})
+
+test('换新请求超时后原样重试复用请求键', async () => {
+  const { replaceItem } = await load('api/item')
+  const { useIdempotentSubmit } = await load('composables/useIdempotentSubmit')
+  const { calls, respond } = homeFixture()
+  const body = { replacedDate: '2026-12-29', deductStock: true }
+  const { submit } = useIdempotentSubmit(() => [7, body.replacedDate, body.deductStock])
+  const send = () => submit(key => replaceItem(7, body, key))
+  const initial = send()
+  calls[0].fail()
+  await assert.rejects(initial, { code: -1 })
+  const retry = send()
+  const key = calls[0].header['Idempotency-Key']
+  assert.ok(key)
+  assert.equal(calls[1].header['Idempotency-Key'], key)
+  respond(1, { quantity: 2 })
+  assert.equal((await retry).quantity, 2)
+})
+
+test('补货编辑及采购区分省略价格、清空和零元', async () => {
+  const { updateRestock, purchaseRestock } = await load('api/restock')
+  const { calls, respond } = homeFixture()
+  const edit = updateRestock(1, { purchasePrice: null })
+  assert.strictEqual(calls[0].data.purchasePrice, null)
+  respond(0, {})
+  await edit
+  const purchase = purchaseRestock({ mode: 'STOCK', items: [
+    { id: 1 }, { id: 2, purchasePrice: null }, { id: 3, purchasePrice: 0 }
+  ] }, 'test')
+  const rows = JSON.parse(JSON.stringify(calls[1].data.items))
+  assert.equal('purchasePrice' in rows[0], false)
+  assert.strictEqual(rows[1].purchasePrice, null)
+  assert.strictEqual(rows[2].purchasePrice, 0)
+  respond(1, { success: [], failed: [] })
+  await purchase
+})
+
+test('常备清单兼容旧后台分页，不在第 4 页截断', async () => {
+  const { checklistItems } = await load('api/item')
+  const { calls, respond } = homeFixture()
+  const result = checklistItems()
+  for (let index = 0; index < 5; index++) {
+    assert.ok(calls[index].url.includes('page=' + (index + 1)))
+    respond(index, { total: 5, list: [{ id: index + 1 }] })
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  assert.deepEqual((await result).map(row => row.id), [1, 2, 3, 4, 5])
+})
+
+test('位置角标支持精简响应和旧版两类分页', async () => {
+  const { locationAlerts } = await load('api/item')
+  const { calls, respond } = homeFixture()
+  const alerts = [{ locationId: 3, out: false }, { locationId: 5, out: true }]
+  const compact = locationAlerts()
+  respond(0, alerts)
+  assert.deepEqual(await compact, alerts)
+  assert.equal(calls.length, 1)
+  const legacy = locationAlerts()
+  respond(1, { total: 1, list: [{ locationId: 3, stockState: 'LOW' }] })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(calls[2].url, /status=OUT/)
+  respond(2, { total: 1, list: [{ locationId: 5, stockState: 'OUT' }] })
+  assert.deepEqual(await legacy, alerts)
+})
+
+test('旧版缺少补货数量接口时退回清单，其他业务错误不重复请求', async () => {
+  const { getPendingCount } = await load('api/restock')
+  const { calls, respond } = homeFixture()
+  const count = getPendingCount()
+  calls[0].success({ statusCode: 404, data: {} })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.ok(calls[1].url.endsWith('/restock?status=PENDING'))
+  respond(1, [{ id: 1 }, { id: 2 }])
+  assert.equal(await count, 2)
+  const error = getPendingCount()
+  calls[2].success({ statusCode: 200, data: { code: 11002, message: '无家庭' } })
+  await assert.rejects(error, { code: 11002 })
+  assert.equal(calls.length, 3)
 })

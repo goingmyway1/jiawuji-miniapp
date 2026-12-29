@@ -68,6 +68,7 @@ export interface ItemLog {
 }
 
 export interface ItemDetail extends ItemSummary {
+  version: number
   specification: string
   note: string
   targetQuantity: number
@@ -139,6 +140,7 @@ export interface ItemQuery {
 }
 
 export interface CommandResult {
+  undoRemainingMs?: number
   logId: number
   itemId: number
   itemName: string
