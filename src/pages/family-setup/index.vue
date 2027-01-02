@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { useFamilySharing } from '@/composables/useFamilySharing'
+const sharing = useFamilySharing()
 import GuiguiMascot from '@/components/GuiguiMascot.vue'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { createFamily, joinFamily } from '@/api/family'
 import { applyLocationTemplate } from '@/api/location'
@@ -30,10 +32,14 @@ onLoad((query) => {
   if (pending) {
     uni.removeStorageSync('pending_invite_code')
   }
-  if (code) {
-    tab.value = 'join'
-    inviteCode.value = String(code).toUpperCase()
-  }
+  // #ifdef FAMILY_SHARING
+  if (code) inviteCode.value = String(code).toUpperCase()
+  // #endif
+})
+
+watch(sharing, enabled => {
+  if (!enabled) tab.value = 'create'
+  else if (inviteCode.value) tab.value = 'join'
 })
 
 function goHome(): void {
@@ -81,7 +87,9 @@ async function onApplyTemplate(): Promise<void> {
   }
 }
 
+// #ifdef FAMILY_SHARING
 async function onJoin(): Promise<void> {
+  if (!sharing.value) return
   if (!canJoin.value || loading.value) {
     return
   }
@@ -99,6 +107,7 @@ async function onJoin(): Promise<void> {
     loading.value = false
   }
 }
+// #endif
 </script>
 
 <template>
@@ -137,15 +146,17 @@ async function onJoin(): Promise<void> {
       <view class="family-welcome">
         <guigui-mascot :size="112" lively />
         <view class="family-copy">
-          <text class="family-greeting">{{ tab === 'create' ? '欢迎来到物有所家' : '和家人一起整理' }}</text>
-          <text class="family-caption">{{ tab === 'create' ? '建好后可以邀请家人一起管理物品' : '向家人索取有效的邀请码即可加入' }}</text>
+          <text class="family-greeting">欢迎来到物有所家</text>
+          <text class="family-caption">设置收纳空间，开始管理物品和库存</text>
         </view>
       </view>
-      <view class="tabs">
+<!-- #ifdef FAMILY_SHARING -->
+      <view v-if="sharing" class="tabs">
         <view class="tab" :class="{ active: tab === 'create' }" @tap="tab = 'create'">创建家庭</view>
         <view class="tab" :class="{ active: tab === 'join' }" @tap="tab = 'join'">加入家庭</view>
       </view>
 
+<!-- #endif -->
       <view v-if="tab === 'create'" class="card panel">
         <text class="panel-title">给你的家起个名字</text>
         <view class="form-item">
@@ -180,6 +191,7 @@ async function onJoin(): Promise<void> {
         <text class="panel-tip">创建后你将成为家庭创建者，并自动初始化常用分类</text>
       </view>
 
+<!-- #ifdef FAMILY_SHARING -->
       <view v-else class="card panel">
         <text class="panel-title">输入邀请码加入</text>
         <view class="form-item">
@@ -198,6 +210,7 @@ async function onJoin(): Promise<void> {
         </view>
         <text class="panel-tip">如邀请码已过期，请联系家庭管理员刷新后重新获取</text>
       </view>
+<!-- #endif -->
     </template>
   </view>
 </template>

@@ -13,6 +13,8 @@ export interface HomeCounts {
 }
 
 export interface HomeOverview {
+  notice?: string
+  showActivity?: boolean
   family: FamilyInfo
   profile: ProfileResult
   counts: HomeCounts

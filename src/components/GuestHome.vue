@@ -30,12 +30,12 @@ const features = [
       <view class="hero-cat"><guigui-mascot :size="180" lively /></view>
       <text class="hero-kicker">我是归归，你的收纳小管家</text>
       <text class="hero-title">让每件东西都有家</text>
-      <text class="hero-desc">和家人共用一份清单，随时找到家里的物品</text>
+      <text class="hero-desc">管理库存和保质期，随时找到家里的物品</text>
       <view class="btn btn-primary hero-btn" @tap="emit('login')">微信一键登录</view>
-      <text class="hero-note">登录后可一键套用户型模板，或输入邀请码加入家庭</text>
+      <text class="hero-note">登录后可一键套用户型模板，快速设置收纳空间</text>
     </view>
 
-    <text class="section-title">和家人一起整理</text>
+    <text class="section-title">轻松整理家中物品</text>
     <view class="card feature-list">
       <view v-for="item in features" :key="item.icon" class="feature">
         <view class="feature-icon" :class="item.tone">

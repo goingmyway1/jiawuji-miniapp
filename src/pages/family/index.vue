@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFamilySharing } from '@/composables/useFamilySharing'
+const sharing = useFamilySharing()
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useInviteCode } from '@/composables/useInviteCode'
@@ -30,6 +32,8 @@ let refreshing = false
 let lastRead: { familyId: number; revision: number; time: number } | undefined
 
 const family = computed(() => user.family)
+const showMembers = computed(() => sharing.value || (family.value?.memberCount ?? 0) > 1)
+// #ifdef FAMILY_SHARING
 const { expired, copyCode } = useInviteCode()
 const maskedCode = computed(() => {
   const code = family.value?.inviteCode || ''
@@ -39,6 +43,7 @@ const maskedCode = computed(() => {
   return `${code.slice(0, 2)}****${code.slice(-2)}`
 })
 
+// #endif
 interface MenuEntry {
   key: string
   label: string
@@ -49,7 +54,9 @@ interface MenuEntry {
 const menus = computed(() => {
   const entries: MenuEntry[] = [
     { key: 'checklists', label: '常备清单自检', icon: 'checkbox-filled', action: goChecklists },
+// #ifdef FAMILY_SHARING
     { key: 'invite', label: '邀请成员', icon: 'paperplane-filled', action: goInvite },
+// #endif
     { key: 'members', label: '家庭成员', icon: 'staff-filled', action: goMembers },
     { key: 'category', label: '分类管理', icon: 'list', action: goCategories }
   ]
@@ -76,7 +83,8 @@ const menus = computed(() => {
   ]
   return groups.map(group => ({
     title: group.title,
-    rows: entries.filter(entry => group.keys.includes(entry.key))
+    rows: entries.filter(entry => group.keys.includes(entry.key) &&
+      (entry.key !== 'invite' || sharing.value) && (entry.key !== 'members' || showMembers.value))
   })).filter(group => group.rows.length)
 })
 
@@ -146,6 +154,7 @@ async function onLogout(): Promise<void> {
   uni.reLaunch({ url: '/pages/home/index' })
 }
 
+// #ifdef FAMILY_SHARING
 async function onRefreshCode(): Promise<void> {
   const ok = await confirm('刷新后旧邀请码立即失效，确定继续吗？', '刷新邀请码')
   if (!ok) {
@@ -164,7 +173,9 @@ function goInvite(): void {
   uni.navigateTo({ url: '/pkg-family/invite/index' })
 }
 
+// #endif
 function goMembers(): void {
+  if (!showMembers.value) return
   uni.navigateTo({ url: '/pkg-family/members/index' })
 }
 
@@ -242,7 +253,7 @@ onShow(load)
         v-if="!user.isLoggedIn"
         icon="person-filled"
         title="登录后管理你的家庭"
-        desc="创建或加入家庭，和家人一起记录物品和库存"
+        desc="登录后管理家中物品、位置和库存"
         @login="goLogin"
       />
       <list-skeleton v-else-if="loading" />
@@ -257,7 +268,7 @@ onShow(load)
               <text class="profile-name">{{ user.user?.nickname || '设置昵称' }}</text>
               <uni-icons type="right" size="16" color="#9c9488" />
             </view>
-            <text class="profile-sub">家庭成员会看到这个昵称</text>
+            <text class="profile-sub">{{ showMembers ? '家庭成员会看到这个昵称' : '个人资料' }}</text>
           </view>
         </view>
 
@@ -267,19 +278,21 @@ onShow(load)
           </view>
           <view class="family-main">
             <text class="family-title">{{ family.name }}</text>
-            <text class="family-sub num-tabular">{{ family.memberCount }} 位成员 · 查看家庭成员</text>
+            <text v-if="showMembers" class="family-sub num-tabular">{{ family.memberCount }} 位成员 · 查看家庭成员</text>
+            <text v-else class="family-sub">我的收纳空间</text>
           </view>
-          <uni-icons type="right" size="16" color="#9c9488" />
+          <uni-icons v-if="showMembers" type="right" size="16" color="#9c9488" />
         </view>
 
-        <view v-if="expired" class="invite-card card invite-head">
+<!-- #ifdef FAMILY_SHARING -->
+        <view v-if="sharing && expired" class="invite-card card invite-head">
           <view class="invite-copy">
             <text class="invite-title">家庭邀请码已过期</text>
             <text class="invite-tip">{{ user.canManage ? '刷新后可继续邀请家人' : '请联系家庭管理员刷新邀请码' }}</text>
           </view>
           <view v-if="user.canManage" class="copy-pill renew" @tap="onRefreshCode">刷新邀请码</view>
         </view>
-        <view v-else class="invite-card card">
+        <view v-else-if="sharing" class="invite-card card">
           <view class="invite-head">
             <text class="invite-title">家庭邀请码</text>
             <text class="invite-expire num-tabular">有效期至 {{ formatDate(family.inviteCodeExpireAt) }}</text>
@@ -294,6 +307,7 @@ onShow(load)
           <text class="invite-tip">分享给家人，对方输入邀请码即可加入同一个家</text>
         </view>
 
+<!-- #endif -->
         <view v-for="group in menus" :key="group.title">
           <text class="group-label">{{ group.title }}</text>
           <view class="menu-card card">

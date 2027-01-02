@@ -4,7 +4,7 @@ import { useUserStore } from '@/stores/user'
 import { toast } from '@/utils/ui'
 
 // FamilyView 的 LocalDateTime 按服务端上海时区解释，兼容带偏移的时间。
-export function inviteDeadline(value?: string): number {
+export function inviteDeadline(value?: string | null): number {
   if (!value) return NaN
   const iso = value.replace(' ', 'T').replace(/(\.\d{3})\d+/, '$1')
   return Date.parse(/Z$|[+-]\d\d:\d\d$/.test(iso) ? iso : iso + '+08:00')

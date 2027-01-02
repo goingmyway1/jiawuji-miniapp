@@ -7,6 +7,7 @@ onLaunch(async () => {
   uni.$off('auth:expired')
   uni.$on('auth:expired', () => user.logout())
   const launch = uni.getLaunchOptionsSync()
+// #ifdef FAMILY_SHARING
   const inviteCode = launch.query?.inviteCode
   if (inviteCode) {
     const code = String(inviteCode).toUpperCase()
@@ -18,6 +19,10 @@ onLaunch(async () => {
     uni.reLaunch({ url: `/pages/family-setup/index?inviteCode=${code}` })
     return
   }
+// #endif
+  // #ifndef FAMILY_SHARING
+  uni.removeStorageSync('pending_invite_code')
+  // #endif
   const rawScene = launch.query?.scene
   if (rawScene) {
     const decoded = decodeURIComponent(String(rawScene))

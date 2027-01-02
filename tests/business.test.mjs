@@ -2,10 +2,19 @@ import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { createServer } from 'vite'
+import uniCompiler from '@dcloudio/uni-cli-shared'
+uniCompiler.initPreContext('mp-weixin')
 import { createPinia, setActivePinia } from 'pinia'
 
 const vite = await createServer({
   configFile: false,
+  plugins: [{
+    name: 'uni-pages',
+    enforce: 'pre',
+    transform(source, id) {
+      if (id.endsWith('/src/pages.json')) return uniCompiler.preJson(source)
+    }
+  }],
   server: { middlewareMode: true, hmr: false, watch: null },
   optimizeDeps: { noDiscovery: true },
   resolve: { alias: { '@': resolve('src') } }

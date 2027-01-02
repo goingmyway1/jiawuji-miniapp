@@ -64,7 +64,7 @@ async function onLogin(): Promise<void> {
     if (family) {
       if (pendingInvite) {
         uni.removeStorageSync('pending_invite_code')
-        toast(`你已在家庭「${family.name}」中，如需加入其他家庭请先退出`)
+        toast(`你已在家庭「${family.name}」中`)
       }
       backAfterLogin()
     } else {

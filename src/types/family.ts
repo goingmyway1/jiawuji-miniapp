@@ -11,7 +11,7 @@ export interface FamilyInfo {
   name: string
   iconKey: string
   inviteCode: string
-  inviteCodeExpireAt: string
+  inviteCodeExpireAt: string | null
   role: FamilyRole
   memberCount: number
   ownerId: number

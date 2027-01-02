@@ -372,6 +372,11 @@ onPullDownRefresh(async () => {
           </view>
         </view>
 
+        <view v-if="overview?.notice" class="platform-notice">
+          <uni-icons type="notification" size="17" color="#226042" />
+          <text>{{ overview.notice }}</text>
+        </view>
+
         <!-- 家庭资产概览 -->
         <view v-if="counts" class="overview" :class="{ stacked: itemTotal >= 100000 || locationCount >= 100000 || categoryCount >= 100000 }">
           <view class="stat" @tap="goItemsTab">
@@ -468,7 +473,7 @@ onPullDownRefresh(async () => {
           </view>
 
           <!-- 最近动态 -->
-          <view v-if="features.homeActivity" class="card activity">
+          <view v-if="features.homeActivity && overview?.showActivity !== false" class="card activity">
             <view class="activity-head">
               <text class="section-title-inner">家庭动态</text>
               <text class="activity-all" @tap="goHistory">全部记录</text>
@@ -1073,5 +1078,19 @@ onPullDownRefresh(async () => {
   padding: 16rpx 0 8rpx;
   font-size: 24rpx;
   color: $ink3;
+}
+.platform-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12rpx;
+  padding: 20rpx 24rpx;
+  margin: 18rpx 0;
+  background: #e7f2ec;
+  border-radius: 20rpx;
+  color: #226042;
+  line-height: 1.55;
+  font-size: 26rpx;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 </style>

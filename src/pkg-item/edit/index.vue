@@ -17,7 +17,7 @@ import {
 import { addDays, computeEffectiveExpiryDate, normalizeQuantity, todayString } from '@/utils/format'
 import { idempotencyKey } from '@/utils/idempotency'
 import { loadFlatLocations } from '@/utils/locationTree'
-import { ApiError } from '@/utils/request'
+import { ApiError, request } from '@/utils/request'
 import { confirm, errorMessage, successToast, toast, toastError } from '@/utils/ui'
 import { useCatalogStore } from '@/stores/catalog'
 import CategoryIcon from '@/components/CategoryIcon.vue'
@@ -73,7 +73,17 @@ const openedShelfDays = ref('')
 const replaceCycleDays = ref('')
 const price = ref('')
 
-const suggestions = ['卫生纸', '鲜牛奶', '洗衣液', '鸡蛋', '抽纸'].map(name => ({ name, art: itemArt(name) }))
+interface ItemTemplate { name: string; unit: string; category: string }
+const templates = ref<ItemTemplate[]>([])
+const suggestions = computed(() => templates.value.map(idea => ({ ...idea, art: itemArt(idea.name) })))
+
+function applyTemplate(idea: ItemTemplate) {
+  form.name = idea.name
+  selectUnit(idea.unit)
+  const category = categories.value.find(c => c.name === idea.category)
+  if (category) form.categoryId = category.id
+}
+
 const preview = computed(() => itemArt(form.name))
 const isEdit = computed(() => mode.value === 'edit')
 const integer = computed(() => isCountUnit(form.unit))
@@ -434,6 +444,11 @@ async function onSubmit(continueAdding = false): Promise<void> {
 onLoad((query) => {
   mode.value = query?.mode === 'edit' ? 'edit' : 'create'
   itemId.value = Number(query?.id || 0)
+  if (mode.value === 'create') {
+    request<{ templates: ItemTemplate[] }>('/client-settings')
+      .then(data => { templates.value = data.templates })
+      .catch(() => { templates.value = [] })
+  }
   if (query?.locationId) {
     form.locationId = Number(query.locationId)
   }
@@ -462,8 +477,8 @@ onLoad((query) => {
               maxlength="64"
             />
           </view>
-          <view v-if="!isEdit && !form.name" class="name-ideas">
-            <view v-for="idea in suggestions" :key="idea.name" class="name-idea" @tap="form.name = idea.name">
+          <view v-if="!isEdit && !form.name && suggestions.length" class="name-ideas">
+            <view v-for="idea in suggestions" :key="idea.name" class="name-idea" @tap="applyTemplate(idea)">
               <image v-if="idea.art" class="idea-art" :src="idea.art.uri" mode="aspectFit" />
               <text>{{ idea.name }}</text>
             </view>
@@ -1036,4 +1051,6 @@ onLoad((query) => {
   flex: 1.3;
   height: 88rpx;
 }
+.name-ideas { flex-wrap: wrap; }
+.name-ideas .name-idea { flex: 0 0 calc(20% - 8rpx); overflow-wrap: anywhere; }
 </style>

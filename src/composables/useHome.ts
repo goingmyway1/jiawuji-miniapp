@@ -93,7 +93,12 @@ export function useHome() {
       overview.value = result
       restock.applyCount(countRead, result.counts.pendingCount)
       saveHomeCache(result.family.id, result.counts)
-      void loadActivities(current, result.family.id)
+      if (result.showActivity !== false) {
+        void loadActivities(current, result.family.id)
+      } else {
+        activities.value = []
+        activityStatus.value = ''
+      }
     } catch (error) {
       if (current !== sequence) return
       if (error instanceof ApiError && error.code === 11002) {

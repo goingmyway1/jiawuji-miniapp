@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFamilySharing } from '@/composables/useFamilySharing'
+const sharing = useFamilySharing()
 import GuiguiMascot from '@/components/GuiguiMascot.vue'
 import ListSkeleton from '@/components/ListSkeleton.vue'
 import { computed, ref, watch } from 'vue'
@@ -21,11 +23,9 @@ async function load(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
-    if (!user.family) {
-      const result = await user.loadFamily()
-      if (!result) {
-        uni.reLaunch({ url: '/pages/family-setup/index' })
-      }
+    const result = await user.loadFamily()
+    if (!result) {
+      uni.reLaunch({ url: '/pages/family-setup/index' })
     }
   } catch (err) {
     error.value = errorMessage(err)
@@ -49,7 +49,7 @@ async function onRefresh(): Promise<void> {
 }
 
 // 邀请码失效后，连同右上角系统分享入口一起关闭。
-watch(expired, value => {
+watch(() => !sharing.value || loading.value || !!error.value || expired.value, value => {
   // #ifdef MP-WEIXIN
   if (value) uni.hideShareMenu({})
   else uni.showShareMenu({ menus: ['shareAppMessage'] })
@@ -57,7 +57,7 @@ watch(expired, value => {
 }, { immediate: true })
 
 onShareAppMessage(() => {
-  const code = validCode()
+  const code = sharing.value && !loading.value && !error.value ? validCode() : ''
   if (!code) return { title: '物有所家', path: '/pages/home/index' }
   return {
     title: `${family.value?.name || '我的家'} 邀请你加入物有所家`,
@@ -73,6 +73,7 @@ onShow(load)
   <view class="page invite-page">
     <list-skeleton v-if="loading" />
     <error-state v-else-if="error" :message="error" @retry="load" />
+    <view v-else-if="!sharing" class="card">家庭邀请暂不可用</view>
     <template v-else-if="family">
       <view class="invite-brand">
         <guigui-mascot :size="124" lively />

@@ -24,7 +24,7 @@
     },
     {
       "path": "pages/family-setup/index",
-      "style": { "navigationBarTitleText": "创建或加入家庭" }
+      "style": { "navigationBarTitleText": "创建家庭" }
     },
     {
       "path": "pages/items/index",
@@ -43,8 +43,10 @@
         "enablePullDownRefresh": true,
         "componentPlaceholder": {
           "restock-add-sheet": "view",
-          "purchase-sheet": "view",
-          "restock-poster-sheet": "view"
+          // #ifdef FAMILY_SHARING
+          "restock-poster-sheet": "view",
+          // #endif
+          "purchase-sheet": "view"
         }
       }
     },
@@ -89,7 +91,9 @@
       "root": "pkg-family",
       "pages": [
         { "path": "members/index", "style": { "navigationBarTitleText": "家庭成员" } },
+        // #ifdef FAMILY_SHARING
         { "path": "invite/index", "style": { "navigationBarTitleText": "邀请成员" } },
+        // #endif
         { "path": "history/index", "style": { "navigationBarTitleText": "操作历史" } },
         { "path": "stats/index", "style": { "navigationBarTitleText": "统计分析" } },
         { "path": "checklists/index", "style": { "navigationBarTitleText": "常备清单自检" } },

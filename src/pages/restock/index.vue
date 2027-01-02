@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { useFamilySharing } from '@/composables/useFamilySharing'
+const sharing = useFamilySharing()
+import { computed, ref, watch } from 'vue'
 import { onPullDownRefresh, onShareAppMessage, onShow } from '@dcloudio/uni-app'
 import { getDataRevision } from '@/utils/request'
 import { listItems } from '@/api/item'
@@ -25,8 +27,10 @@ import ErrorState from '@/components/ErrorState.vue'
 import GuestGuide from '@/components/GuestGuide.vue'
 import RestockAddSheet from '@/components/sheets/RestockAddSheet.vue'
 import PurchaseSheet from '@/components/sheets/PurchaseSheet.vue'
+// #ifdef FAMILY_SHARING
 import RestockPosterSheet from '@/components/sheets/RestockPosterSheet.vue'
 
+// #endif
 interface RestockGroup {
   key: string
   title: string
@@ -304,7 +308,17 @@ function goLogin(): void {
   uni.navigateTo({ url: '/pages/login/index?from=guard' })
 }
 
+// #ifdef FAMILY_SHARING
+watch(sharing, enabled => {
+  if (!enabled) posterVisible.value = false
+  // #ifdef MP-WEIXIN
+  if (enabled) uni.showShareMenu({ menus: ['shareAppMessage'] })
+  else uni.hideShareMenu({})
+  // #endif
+}, { immediate: true, flush: 'sync' })
+
 onShareAppMessage(() => {
+  if (!sharing.value) return { title: '物有所家', path: '/pages/home/index' }
   const fam = user.family?.name || '我的家'
   if (tab.value === 'PENDING' && list.value.length > 0) {
     const preview = list.value
@@ -323,6 +337,7 @@ onShareAppMessage(() => {
   }
 })
 
+// #endif
 onShow(() => {
   restockStore.syncTabBarBadge()
   if (!user.isLoggedIn) {
@@ -353,14 +368,16 @@ onPullDownRefresh(async () => {
         <view class="tabs-wrap">
           <filter-chips :options="tabOptions" :model-value="tab" @update:model-value="onTabChange" />
         </view>
+<!-- #ifdef FAMILY_SHARING -->
         <view
-          v-if="tab === 'PENDING' && list.length > 0"
+          v-if="sharing && tab === 'PENDING' && list.length > 0"
           class="share-pill"
           @tap="posterVisible = true"
         >
           <uni-icons type="paperplane-filled" size="14" color="#c8663e" />
           <text class="share-pill-text">发微信群</text>
         </view>
+<!-- #endif -->
       </view>
 
       <!-- 待购买顶部全选进度栏 -->
@@ -441,12 +458,14 @@ onPullDownRefresh(async () => {
       <restock-add-sheet v-if="addVisible" v-model:visible="addVisible" @done="refreshAfterChange" />
       <restock-add-sheet v-if="editVisible" v-model:visible="editVisible" :record="editingRecord" @done="refreshAfterChange" />
       <purchase-sheet v-if="purchasing" v-model:visible="purchasing" :records="selectedRecords" @done="onPurchased" />
+<!-- #ifdef FAMILY_SHARING -->
       <restock-poster-sheet
-        v-if="posterVisible"
+        v-if="sharing && posterVisible"
         v-model:visible="posterVisible"
         :family-name="user.family?.name || '我的家'"
         :items="list"
       />
+<!-- #endif -->
     </template>
   </view>
 </template>

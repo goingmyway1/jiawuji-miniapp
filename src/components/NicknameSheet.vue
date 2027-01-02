@@ -80,7 +80,7 @@ async function save(): Promise<void> {
         confirm-type="done"
         @confirm="save"
       />
-      <text class="nickname-tip">支持中文、字母、数字、下划线，家庭成员会看到这个昵称</text>
+      <text class="nickname-tip">支持中文、字母、数字、下划线</text>
     </view>
     <template #footer>
       <view class="btn btn-primary nickname-btn" :class="{ disabled: !canSave }" @tap="save">
